@@ -1,0 +1,53 @@
+{
+ "name": "hunt_prospects",
+ "description": "Find and score local service-business prospects for one trade in one location: pulls Google Business Profile listings, crawls their websites, screens out lead-generation listings, identifies agencies, and scores growth gaps. Writes a prospect workbook. Spends only within budget_usd; use dry_run for a cost estimate first.",
+ "kind": "write",
+ "input": {
+  "type": "object",
+  "properties": {
+   "niche": {
+    "type": "string",
+    "description": "Trade profile slug (e.g. deck-builder) or a trade name. A new trade returns a draft profile that a person must confirm."
+   },
+   "location": {
+    "type": "object",
+    "description": "{type: radius, place, miles} | {type: state, state} | {type: national}"
+   },
+   "preset": {
+    "type": "string",
+    "description": "Named criteria preset from presets/criteria.json. Explicit criteria override it."
+   },
+   "criteria": {
+    "type": "object",
+    "description": "min_reviews (required, applied in the paid pull), min_rating, max_days_since_last_review, exclude_lead_gen, exclude_franchises, include_primary_category. Unset = not applied."
+   },
+   "budget_usd": {
+    "type": "number",
+    "minimum": 0,
+    "description": "Most this run may spend on paid providers. 0 = nothing paid."
+   },
+   "dry_run": {
+    "type": "boolean",
+    "description": "Plan and estimate only. Spends nothing."
+   },
+   "max_pages": {
+    "type": "integer",
+    "minimum": 1,
+    "description": "Cap on 1,000-row pages per pull query."
+   },
+   "run_name": {
+    "type": "string",
+    "description": "Override the run directory name."
+   },
+   "offline": {
+    "type": "boolean",
+    "description": "Use cached provider data only; never call a paid provider."
+   }
+  },
+  "required": [
+   "niche",
+   "location"
+  ],
+  "additionalProperties": false
+ }
+}

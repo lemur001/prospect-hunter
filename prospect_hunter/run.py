@@ -1,0 +1,204 @@
+"""One entry point for the whole hunt: run(params) -> summary dict. This is what AgencyBrain wraps as a tool.
+
+params (see tool.json): niche, location, criteria and/or preset, budget_usd, dry_run, run_name.
+Idempotent: a run directory is keyed by trade + location + min_reviews, every paid and network result is
+cached there, and re-running only fetches what's missing. Spending is capped by budget_usd in code.
+"""
+import csv
+import datetime as dt
+import glob
+import os
+import shutil
+import subprocess
+import sys
+
+from . import agencies, clean, leadgen, location, merge, niche, pull, scoring
+from .budget import Budget, BudgetExceeded
+from .providers import listings_dataforseo as listings
+from .providers import reviews_dataforseo as reviews_provider
+from .util import ROOT, config, dump, jsonl_by, load, slug
+
+CRITERIA_KEYS = ("min_reviews", "min_rating", "max_days_since_last_review", "exclude_lead_gen", "exclude_franchises",
+                 "include_primary_category")
+EXCEL_UNSAFE = ("+", "=", "-", "@")
+
+
+def resolve_criteria(params):
+    presets = load(os.path.join(ROOT, "presets", "criteria.json"), {})
+    out = {}
+    if params.get("preset"):
+        if params["preset"] not in presets:
+            raise ValueError(f"unknown criteria preset {params['preset']!r}; have {[k for k in presets if not k.startswith('_')]}")
+        out.update({k: v for k, v in presets[params["preset"]].items() if k in CRITERIA_KEYS})
+    out.update({k: v for k, v in (params.get("criteria") or {}).items() if k in CRITERIA_KEYS})
+    if out.get("min_reviews") is None:
+        raise ValueError("criteria.min_reviews is required: it is applied in the paid pull and drives its cost")
+    return out
+
+
+def _uv(module, run_dir, log, extra_with=()):
+    cmd = ["uv", "run", "-q"] + [a for w in extra_with for a in ("--with", w)] + ["python", "-W", "ignore", "-m", module, run_dir]
+    env = {**os.environ, "PYTHONPATH": ROOT}
+    p = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+    for line in (p.stdout + p.stderr).splitlines()[-12:]:
+        log(line)
+    if p.returncode:
+        raise RuntimeError(f"{module} failed (exit {p.returncode})")
+
+
+def _write_csv(path, rows, fields):
+    with open(path, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows({k: (v.lstrip("".join(EXCEL_UNSAFE) + " ") if isinstance(v, str) else v) for k, v in r.items()}
+                    for r in rows)
+
+
+def _sync_dir(src, dst):
+    """Mirror src into dst in place (never delete and recreate a shared folder: Windows SMB clients keep stale handles)."""
+    os.makedirs(dst, exist_ok=True)
+    want = set(os.listdir(src))
+    for name in os.listdir(dst):
+        if name not in want:
+            p = os.path.join(dst, name)
+            shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+    for name in want:
+        s, d = os.path.join(src, name), os.path.join(dst, name)
+        if os.path.isdir(s):
+            _sync_dir(s, d)
+        else:
+            shutil.copy2(s, d)
+
+
+def publish(run_dir, files):
+    shared = os.path.expanduser(config().get("shared_dir") or "")
+    if not shared:
+        return None
+    stage = os.path.join(run_dir, "deliverables")
+    shutil.rmtree(stage, ignore_errors=True)
+    os.makedirs(stage)
+    for f in files:
+        if os.path.exists(os.path.join(run_dir, f)):
+            shutil.copy2(os.path.join(run_dir, f), stage)
+    dest = os.path.join(shared, os.path.basename(run_dir))
+    _sync_dir(stage, dest)
+    return dest
+
+
+def run(params, log=print):
+    dry = bool(params.get("dry_run"))
+    trade = params["niche"]
+    prof = niche.get(trade)
+    if not prof:
+        draft, candidates = niche.suggest(trade)
+        p = niche.save(draft)
+        return {"status": "needs_niche_confirmation", "niche_file": p, "draft": draft, "category_candidates": candidates,
+                "next": "Review the draft trade profile (primary category, related categories, trade words), set "
+                        "\"confirmed\": true, then run again."}
+    if not prof.get("confirmed"):
+        return {"status": "needs_niche_confirmation", "niche_file": niche.path(prof["slug"]), "draft": prof,
+                "next": "This trade profile is a draft. Review it and set \"confirmed\": true before any paid stage runs."}
+    criteria = resolve_criteria(params)
+    loc = location.resolve(params["location"])
+    name = params.get("run_name") or slug(f"{prof['slug']}-{loc['label']}-{criteria['min_reviews']}rev")
+    run_dir = os.path.join(ROOT, "runs", name)
+    os.makedirs(run_dir, exist_ok=True)
+    dump(os.path.join(run_dir, "niche.json"), prof)
+    dump(os.path.join(run_dir, "params.json"), {**params, "criteria_resolved": criteria, "location_resolved": loc})
+    budget = Budget(run_dir, 0 if dry else params.get("budget_usd", 0))
+    cached_pages = sorted(glob.glob(os.path.join(run_dir, "raw", "*.json")))
+    per_req, per_row = listings.rates()
+    estimate = {
+        "listings": f"{len(pull.jobs(prof, loc, criteria))} queries; each 1,000-row page costs up to "
+                    f"${per_req + 1000 * per_row:.3f} (${per_req} per request + ${per_row} per row). "
+                    f"{len(cached_pages)} page(s) already cached (free).",
+        "reviews": (f"${reviews_provider.rate()} per business for review dates, only for listings that pass min_rating"
+                    if criteria.get("max_days_since_last_review") is not None else "not needed (no recency criterion)"),
+        "everything else": "free (website crawl, lead-gen screen, agencies, scoring, workbook)",
+    }
+    base = {"run": name, "run_dir": run_dir, "niche": prof["slug"], "location": loc, "criteria": criteria,
+            "estimate": estimate, "budget_usd": params.get("budget_usd", 0)}
+    if dry:
+        return {**base, "status": "dry_run", "spent_usd": budget.spent}
+    if params.get("offline"):
+        budget = Budget(run_dir, 0)
+
+    # 1. pull (paid, budget-gated per page)
+    offline = bool(params.get("offline"))  # use cached provider data only; never call a paid provider
+    log("1/8 pulling listings" + (" (offline: cached pages only)" if offline else ""))
+    if not offline:
+        try:
+            pull.run(run_dir, prof, loc, criteria, budget, log, max_pages=params.get("max_pages"))
+        except BudgetExceeded as e:
+            return {**base, "status": "stopped_at_budget", "stage": "listings", "detail": str(e), "spent_usd": budget.spent}
+    items = pull.items(run_dir, loc)
+
+    # 2. clean
+    log("2/8 cleaning")
+    rows, drops = clean.run(items, prof)
+    dump(os.path.join(run_dir, "rows.json"), rows)
+    log(f"  kept {len(rows):,} of {len(items):,}; dropped {dict(drops)}")
+
+    # 3. crawl websites (free)
+    log("3/8 crawling websites (free)")
+    _uv("prospect_hunter.crawl", run_dir, log, ["httpx"])
+    crawl = jsonl_by(os.path.join(run_dir, "crawl.jsonl"))
+
+    # 4. review recency (paid) only when a recency criterion is set, only for rows passing min_rating
+    recent = {}
+    if criteria.get("max_days_since_last_review") is not None:
+        log("4/8 review dates")
+        cids = [str(r["cid"]) for r in rows if r["cid"] and merge.passes_rating(r, criteria)]
+        if offline:
+            cids = [c for c in cids if c in jsonl_by(os.path.join(run_dir, "reviews.jsonl"), "cid")]
+        try:
+            pending = reviews_provider.newest(cids, os.path.join(run_dir, "reviews.jsonl"),
+                                              os.path.join(run_dir, "reviews_tasks.json"), budget, "reviews", log=log)
+        except BudgetExceeded as e:
+            return {**base, "status": "stopped_at_budget", "stage": "reviews", "detail": str(e), "spent_usd": budget.spent}
+        recent = jsonl_by(os.path.join(run_dir, "reviews.jsonl"), "cid")
+        if pending:
+            log(f"  {pending} review lookups still pending; re-run later to collect them (no extra charge)")
+    else:
+        log("4/8 review dates: skipped (no recency criterion)")
+
+    # 5. lead-gen screen (free)
+    log("5/8 lead-gen screen")
+    by_pid = {r["place_id"]: items[r["place_id"]] for r in rows}
+    scores = leadgen.lgh_scores(by_pid, prof, log)
+    cls, cl_info = leadgen.clusters(rows, by_pid, crawl, log)
+    decisions = leadgen.decide(rows, scores, cl_info, load(os.path.join(run_dir, "leadgen_overrides.json"), {}))
+    dump(os.path.join(run_dir, "leadgen_clusters.json"), cls)
+
+    # 6. agencies (free)
+    log("6/8 agencies")
+    agency_map, groups = agencies.run(rows, crawl, prof)
+    dump(os.path.join(run_dir, "agencies.json"), groups)
+
+    # 7. merge, criteria, score
+    log("7/8 merging and scoring")
+    merge.enrich(rows, crawl, recent, decisions, agency_map, prof)
+    keep, cuts = merge.apply(rows, criteria)
+    scoring.annotate(keep, prof)
+    keep.sort(key=lambda r: (r["priority_tier"], -r["priority_score"], -r["_f"]["reviews"]))
+    fields = [k for k in rows[0].keys() if not k.startswith("_")] if rows else []
+    _write_csv(os.path.join(run_dir, "all.csv"), rows, fields)
+    pfields = ["priority_tier", "priority_score", "why_them"] + fields + ["agency_type", "agency_trade_clients_on_list"]
+    _write_csv(os.path.join(run_dir, "prospects.csv"), keep, pfields)
+    dump(os.path.join(run_dir, "prospects.json"), keep)
+    summary = {**base, "status": "done", "generated": dt.date.today().isoformat(), "location_label": loc["label"],
+               "pulled": len(items), "in_trade": len(rows), "prospects": len(keep), "cuts": dict(cuts),
+               "tiers": {str(t): sum(1 for r in keep if r["priority_tier"] == t) for t in (1, 2, 3)},
+               "lead_gen": {"removed": sum(1 for d in decisions.values() if d["decision"] == "remove"),
+                            "check_by_hand": sum(1 for d in decisions.values() if d["decision"] == "check"),
+                            "clusters": len(cls)},
+               "agencies_found": len(groups), "spent_usd": budget.spent}
+    dump(os.path.join(run_dir, "summary.json"), summary)
+
+    # 8. workbook + publish
+    log("8/8 workbook")
+    _uv("prospect_hunter.workbook", run_dir, log, ["openpyxl"])
+    shared = publish(run_dir, ["prospects.xlsx", "prospects.csv", "all.csv", "summary.json", "leadgen_clusters.json"])
+    summary["shared_dir"] = shared
+    dump(os.path.join(run_dir, "summary.json"), summary)
+    return summary

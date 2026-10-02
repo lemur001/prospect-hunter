@@ -1,0 +1,208 @@
+"""Stage 6 (free): who builds or markets each prospect's website.
+
+Links websites that credit the same agency in the footer (credited domain or credit name), share a
+tracking/verification ID, or run on the same marketing platform. Site builders are not agencies.
+Returns {website: {agency, agency_domain, agency_group_size, agency_identified_by}} and a group list.
+"""
+import re
+from collections import Counter, defaultdict
+
+from .util import host
+
+MARKETING_PLATFORMS = {"Scorpion", "Hibu", "Thryv", "Yodle / Web.com", "UENI", "Blue Corona", "Hook Agency",
+                       "Footbridge Media", "Contractor Commerce", "Boostability", "ReachLocal / LocaliQ",
+                       "Townsquare Interactive", "Roofing/Contractor Webs (ProDBX)"}
+BAD_IDS = {"G-XXXXXXXXXX", "GOOGLE-SITE-VERIFICATION", "UA-XXXXX-X", "GTM-XXXXXXX", "UA-52447-2"}
+MAX_ID_SITES = 40
+NOT_AGENCY_DOMAINS = {
+    "bbb.org", "angi.com", "homeadvisor.com", "thumbtack.com", "houzz.com", "porch.com", "buildzoom.com", "wix.com",
+    "squarespace.com", "godaddy.com", "wordpress.com", "wordpress.org", "weebly.com", "webflow.com", "duda.co",
+    "shopify.com", "elementor.com", "wpengine.com", "siteground.com", "bluehost.com", "hostgator.com", "google.com",
+    "apple.com", "microsoft.com", "adobe.com", "nahb.org", "nari.org", "guildquality.com", "yelp.com", "facebook.com",
+    "instagram.com", "cdn-website.com", "leadconnectorhq.com", "sherwin-williams.com", "behr.com", "lowes.com",
+    "homedepot.com", "chamberofcommerce.com", "usps.com", "irs.gov", "ada.gov", "accessibe.com", "userway.org",
+    "termly.io", "iubenda.com", "cookieyes.com", "privacypolicies.com", "share.google", "aboutads.info",
+    "certainteed.com", "debutify.com", "statcounter.com", "flickr.com", "waze.com", "acornfinance.com",
+    "synchrony.com", "trustindex.io", "wp.me", "elegantthemes.com", "themeisle.com", "wpastra.com", "astra.com",
+    "generatepress.com", "kadencewp.com", "divi.com", "hearthfinancing.com", "greensky.com", "enhancify.com",
+    "servicefinance.com", "wisetack.com", "gaf.com", "owenscorning.com", "jameshardie.com", "pella.com",
+    "andersenwindows.com", "neighborly.com", "tripadvisor.com", "mapquest.com", "bing.com", "yahoo.com",
+    "nextdoor.com", "angieslist.com", "manta.com", "expertise.com", "threebestrated.com", "bestpickreports.com",
+    "homeyou.com", "networx.com", "modernize.com", "birdeye.com", "podium.com", "nicejob.com", "reviews.io",
+    "trustpilot.com", "g.co", "goo.gl", "adobe.ly", "canva.com", "homestead.com", "webador.com", "lovable.dev",
+    "strikingly.com", "jimdo.com", "site123.com", "carrd.co", "hostinger.com", "namecheap.com", "ionos.com",
+    "dreamhost.com", "a2hosting.com", "whatsapp.com", "allaboutcookies.org", "mylicense.com",
+    "qualitybusinessawards.com", "yellowpages.com", "cookieadmin.net", "opera.com", "myshopify.com", "tilda.cc",
+    "neighborlybrands.com", "mybudgetquote.com", "montarev.com", "superpath.com", "cookiebot.com", "onetrust.com",
+    "cookiedatabase.org", "gethearth.com", "hfsfinancial.net", "lyonfinancial.net", "indeed.com", "calendly.com",
+    "tumblr.com", "pin.it", "jobtread.com", "networkadvertising.org", "youradchoices.com", "optout.aboutads.info"}
+BUILDER_OR_THEME = re.compile(r"cookie|gdpr|theme|wordpress|elementor|divi|astra|created with|powered by|backed by|"
+                              r"a division of|all rights|privacy|google|website builder|squarespace|wix|godaddy|"
+                              r"shopify|weebly|webflow|duda|hostinger|webador|homestead|lovable|jimdo", re.I)
+AGENCYISH = re.compile(r"market|digital|media|web|design|seo|creative|studio|agency|interactive|growth|leads|brand|"
+                       r"pixel|click|rank|search|social|advertis|promo|online|site|dev|tech|solutions|strateg", re.I)
+ALIAS = {"ueni.com": "UENI", "scorpion.co": "Scorpion", "getjobber.com": "Jobber", "jobber.com": "Jobber",
+         "jobbersites.com": "Jobber", "thryv.com": "Thryv", "hibu.com": "Hibu", "prophone.com": "ProPhone",
+         "townsquareinteractive.com": "Townsquare Interactive", "localiq.com": "ReachLocal / LocaliQ",
+         "reachlocal.com": "ReachLocal / LocaliQ", "web.com": "Yodle / Web.com", "yodle.com": "Yodle / Web.com"}
+BUILDER_SITES = {"godaddy.com": "GoDaddy site builder", "webador.com": "Webador site builder", "wix.com": "Wix",
+                 "squarespace.com": "Squarespace", "weebly.com": "Weebly", "homestead.com": "Homestead site builder"}
+
+
+def credit_name(line):
+    m = re.search(r"\b(?:by|with)\s*:?\s*(.+)$", line, re.I)
+    n = (m.group(1) if m else "").strip(" .,:-")
+    n = re.split(r"\s{2,}|\s[-|]\s|©|all rights|privacy|terms|\.\s", n, flags=re.I)[0]
+    n = re.sub(r"\b(llc|inc|co|ltd|corp)\b\.?", "", n, flags=re.I).strip(" .,&-")
+    if BUILDER_OR_THEME.search(n):
+        return ""
+    return n if 2 < len(n) <= 40 and not re.match(r"^(the|our|us|you|a|an)\b", n, re.I) else ""
+
+
+def run(rows, crawl, prof):
+    not_agency = NOT_AGENCY_DOMAINS | set(prof.get("not_agency_domains") or [])
+    site_rows = defaultdict(list)
+    for r in rows:
+        if r["website"]:
+            site_rows[r["website"]].append(r)
+    sites = [s for s in site_rows if crawl.get(s) and not crawl[s].get("error")]
+    own = {s: host(s) for s in sites}
+
+    ev = {s: {"credit_domains": set(), "credit_names": set(), "ids": set(), "platforms": set(), "footer_links": set()}
+          for s in sites}
+    for s in sites:
+        a = crawl[s]
+        for l in a.get("credit_links") or []:
+            d = l["domain"]
+            if d and d != own[s] and d not in not_agency:
+                (ev[s]["credit_domains"] if l.get("credited") else ev[s]["footer_links"]).add(d)
+        first = (site_rows[s][0]["name"] or "").lower().split()[:1] or ["~"]
+        for c in (a.get("credits") or []) + (a.get("comments") or []):
+            n = credit_name(c)
+            if n and not any(w in n.lower() for w in first):
+                ev[s]["credit_names"].add(n.lower())
+        for p in a.get("platforms") or []:
+            if p in MARKETING_PLATFORMS:
+                ev[s]["platforms"].add(p)
+        for kind, vals in (a.get("ids") or {}).items():
+            for v in vals:
+                if v.upper() not in BAD_IDS:
+                    ev[s]["ids"].add(f"{kind}:{v.upper()}")
+
+    fl_count = Counter(d for s in sites for d in ev[s]["footer_links"])
+    for s in sites:  # footer links shared by 3+ sites are probably agency credits without the "by" wording
+        for d in ev[s]["footer_links"]:
+            if fl_count[d] >= 3 and AGENCYISH.search(d.split(".")[0]) and not d.endswith((".gov", ".us", ".edu")):
+                ev[s]["credit_domains"].add(d)
+
+    # 1. direct identification
+    cd_count = Counter(d for s in sites for d in ev[s]["credit_domains"])
+    cn_count = Counter(n for s in sites for n in ev[s]["credit_names"])
+    direct = {}
+    for s in sites:
+        e = ev[s]
+        if e["credit_domains"]:
+            d = max(e["credit_domains"], key=lambda d: cd_count[d])
+            label = next((n.title() for n in e["credit_names"]), "")
+            direct[s] = (d, f"{label} ({d})" if label else d, "footer credit on their website")
+        elif e["credit_names"]:
+            n = max(e["credit_names"], key=lambda n: cn_count[n])
+            direct[s] = (n, n.title(), "footer credit on their website")
+        elif e["platforms"]:
+            p = sorted(e["platforms"])[0]
+            direct[s] = (p, p, "marketing platform found in site code")
+    name_to_dom = defaultdict(Counter)
+    for s in sites:
+        for n in ev[s]["credit_names"]:
+            for d in ev[s]["credit_domains"]:
+                name_to_dom[n][d] += 1
+    for s, (k, lab, how) in list(direct.items()):
+        if k in name_to_dom:
+            d = name_to_dom[k].most_common(1)[0][0]
+            direct[s] = (d, f"{lab} ({d})", how)
+    for s, (k, lab, how) in list(direct.items()):
+        if k in ALIAS:
+            direct[s] = (ALIAS[k], ALIAS[k], how)
+        elif "(" in lab and lab.count(f"({k})") > 1:
+            direct[s] = (k, lab.replace(f" ({k})", "", 1), how)
+    labels = defaultdict(Counter)
+    for s, (k, lab, _) in direct.items():
+        labels[k][lab] += 1
+    display = {k: c.most_common(1)[0][0] for k, c in labels.items()}
+
+    # 2. tracking-ID groups
+    parent = {s: s for s in sites}
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    id_members = defaultdict(set)
+    for s in sites:
+        for i in ev[s]["ids"]:
+            id_members[i].add(s)
+    for i, members in id_members.items():
+        if 2 <= len(members) <= MAX_ID_SITES:
+            m = list(members)
+            for x in m[1:]:
+                parent[find(x)] = find(m[0])
+    id_groups = defaultdict(set)
+    for s in sites:
+        id_groups[find(s)].add(s)
+
+    assign = {s: {"key": k, "agency": display[k], "how": how} for s, (k, lab, how) in direct.items()}
+    unnamed = 0
+    for members in sorted(id_groups.values(), key=len, reverse=True):
+        if len(members) < 2 or len({own[s] for s in members}) < 2:
+            continue
+        brands = {(site_rows[s][0]["name"] or "").lower().split()[0] for s in members if site_rows[s] and site_rows[s][0]["name"]}
+        if len(brands) < 2:
+            continue
+        credited = Counter(direct[s][0] for s in members if s in direct)
+        shared = sorted({i for s in members for i in ev[s]["ids"] if len(id_members[i] & members) >= 2})
+        if credited and credited.most_common(1)[0][1] >= max(2, 0.5 * sum(credited.values())):
+            k = credited.most_common(1)[0][0]
+            name, how = f"Likely {display[k]}", f"shares tracking/verification IDs with sites crediting {display[k]}"
+        else:
+            fl = Counter(l["domain"] for s_ in members
+                         for l in {x["domain"]: x for x in (crawl[s_].get("credit_links") or [])}.values()
+                         if l["domain"] not in not_agency or l["domain"] in BUILDER_SITES)
+            top = fl.most_common(1)[0] if fl else ("", 0)
+            if top[1] >= max(2, 0.6 * len(members)):
+                k = ALIAS.get(top[0], top[0])
+                if top[0] in BUILDER_SITES:
+                    name, how = f"{BUILDER_SITES[top[0]]} (platform, not an agency)", "sites share the builder's built-in tracking IDs"
+                else:
+                    name = display.get(k) or ALIAS.get(top[0]) or top[0]
+                    how = f"{top[1]} of {len(members)} sites link to {top[0]} in the footer and they share tracking IDs"
+                display.setdefault(k, name)
+                name = display[k]
+            else:
+                unnamed += 1
+                k = f"unidentified-{unnamed}"
+                name, how = f"Unidentified agency #{unnamed}", "shares tracking/verification IDs with other contractors' sites"
+                display[k] = name
+        for s in members:
+            if s not in assign:
+                assign[s] = {"key": k, "agency": name, "how": how + f" ({', '.join(shared[:2])})"}
+
+    # 3. roll up
+    by_key = defaultdict(set)
+    for s, a in assign.items():
+        by_key[a["key"]].add(s)
+    agency_map, groups = {}, []
+    for k, members in sorted(by_key.items(), key=lambda x: -len(x[1])):
+        biz = [r for s in members for r in site_rows[s]]
+        distinct = len({((r["name"] or "").lower(), own[r["website"]]) for r in biz})
+        direct_n = sum(1 for s in members if s in direct and direct[s][0] == k)
+        dom = k if "." in k and " " not in k else ""
+        groups.append({"agency": display.get(k, k), "agency_domain": dom, "websites": len(members),
+                       "businesses": distinct, "direct_credit_sites": direct_n,
+                       "states": sorted({r["state"] for r in biz if r["state"]}),
+                       "sample_clients": sorted({r["name"] for r in biz})[:8]})
+        for s in members:
+            agency_map[s] = {"agency": assign[s]["agency"], "agency_domain": dom, "agency_group_size": distinct,
+                             "agency_identified_by": assign[s]["how"]}
+    return agency_map, groups

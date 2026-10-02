@@ -1,0 +1,12 @@
+{
+ "_note": "Install settings. Providers pick adapters; secrets are looked up by name via prospect_hunter.secrets.",
+ "providers": {"listings": "dataforseo", "reviews": "dataforseo"},
+ "secret_names": {"dataforseo_login": "DATAFORSEO_LOGIN", "dataforseo_password": "DATAFORSEO_PASSWORD"},
+ "rates_usd": {
+  "listings_request": 0.012, "listings_row": 0.00036,
+  "reviews_per_business": 0.00075
+ },
+ "lead_gen_hunter_path": "~/lead-gen-hunter",
+ "shared_dir": "~/shared/prospect-hunter",
+ "crawl": {"concurrency": 50, "timeout_s": 30, "parse_workers": 4}
+}

@@ -1,0 +1,6 @@
+# per-run data and provider caches (re-creatable; may hold paid results, keep out of the repo)
+runs/
+cache/
+__pycache__/
+*.pyc
+.env
