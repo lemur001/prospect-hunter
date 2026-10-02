@@ -1,0 +1,40 @@
+{
+ "slug": "fence-contractor",
+ "label": "Fence contractor",
+ "confirmed": true,
+ "primary_category": "Fence contractor",
+ "category_id": "fence_contractor",
+ "related_category_ids": [
+  "general_contractor",
+  "contractor",
+  "construction_company",
+  "handyman",
+  "landscaper",
+  "deck_builder",
+  "railing_contractor"
+ ],
+ "related_primary_categories": [
+  "General contractor",
+  "Contractor",
+  "Construction company",
+  "Handyman/Handywoman/Handyperson",
+  "Landscaper",
+  "Deck builder",
+  "Railing contractor"
+ ],
+ "listing_text_like": "fence",
+ "term_regex": "\\bfenc(e|es|ing)\\b",
+ "exclude_before_regex": "",
+ "exclude_after_regex": "",
+ "exclude_names_regex": "",
+ "specialist_agency_regex": "fence|deck|outdoor|patio",
+ "franchise_names": [
+  "superior fence & rail",
+  "superior fence and rail",
+  "mossy oak fence"
+ ],
+ "not_agency_domains": [],
+ "lead_gen_industry_words": "fence fencing",
+ "confirmed_note": "Reviewed 2026-10-02 for the first live test; trade word fixed to match 'fencing'.",
+ "trade_noun": "fence"
+}

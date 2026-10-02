@@ -20,11 +20,11 @@ WIDTHS = {"why_them": 60, "name": 34, "best_email": 30, "website": 34, "google_m
 LINK_COLS = ("website", "google_maps_url", "trade_page_url")
 
 
-def sheets(trade):
+def sheets(trade, noun):
     t = trade
-    tl = trade.lower()
+    tl = noun
     return [
-        (f"{t} on site, not on Google"[:31], lambda f: f["trade_strong"] and not f["primary"],
+        (f"{noun.capitalize()} on site, not on Google"[:31], lambda f: f["trade_strong"] and not f["primary"],
          ["trade_page_url", "trade_in_title", "trade_mentions_on_site", "other_categories"],
          f"Their website clearly sells {tl} work (a page for it, '{tl}' in the page title, or 3+ mentions) but {t} isn't their primary Google category.",
          f"Clear optimization gap: they want {tl} jobs but Google doesn't rank them for it. Show them who ranks instead."),
@@ -112,7 +112,8 @@ def build(run_dir):
     readme.append(["Priority", len(rows), f"Everyone. Tier 1 = sells {trade.lower()} work on their website but {trade} isn't primary on Google. "
                    f"Tier 2 = other non-primary. Tier 3 = primary {trade}. Score adds growth gaps plus fit.", "Work top down. why_them is the opener."])
     sheet_rows = []
-    for title, test, extra, meaning, angle in sheets(trade):
+    noun = prof.get("trade_noun") or prof.get("listing_text_like") or trade.lower()
+    for title, test, extra, meaning, angle in sheets(trade, noun):
         data = [r for r in rows if test(r["_f"])]
         sheet_rows.append((title, data, extra))
         readme.append([title, len(data), meaning, angle])

@@ -36,15 +36,21 @@ def cost(requests, rows):
 
 
 def search_page(query, offset, cache_path, budget, stage):
-    """One page of results (<= 1,000 rows). Cached: a re-run never pays twice."""
+    """One page of results. The row limit is sized to what the remaining budget can pay for (at most 1,000),
+    so a request can never cost more than what's left. Cached: a re-run never pays twice."""
     if os.path.exists(cache_path):
         return json.load(open(cache_path)), 0.0
-    budget.check(stage, cost(1, 1000))  # worst case for one page
-    task = {**query, "limit": 1000, "offset": offset, "order_by": ["rating.votes_count,desc"]}
+    per_req, per_row = rates()
+    limit = min(1000, int((budget.remaining - per_req) / per_row)) if per_row else 1000
+    if limit < 1:
+        budget.check(stage, cost(1, 1))  # raises with the shortfall
+    budget.check(stage, cost(1, limit))
+    task = {**query, "limit": limit, "offset": offset, "order_by": ["rating.votes_count,desc"]}
     t = _post(URL, [task])["tasks"][0]
     if t["status_code"] != 20000:
         raise RuntimeError(f"listings provider error {t['status_code']}: {t['status_message']}")
     res = t["result"][0] or {"items": [], "total_count": 0}
+    res["_limit"] = limit
     spent = t.get("cost") or 0
     budget.charge(stage, spent, f"offset {offset}, {len(res.get('items') or [])} rows")
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)

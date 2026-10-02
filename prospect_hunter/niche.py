@@ -65,6 +65,7 @@ def suggest(trade):
         "related_primary_categories": ["General contractor", "Construction company", "Contractor",
                                        "Handyman/Handywoman/Handyperson", "Remodeler", "Renovation contractor"],
         "listing_text_like": term,
+        "trade_noun": term,
         "term_regex": rf"\b{re.escape(term)}(s|es|ing)?\b",
         "exclude_before_regex": "", "exclude_after_regex": "", "exclude_names_regex": "",
         "specialist_agency_regex": re.escape(term),

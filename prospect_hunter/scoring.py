@@ -58,13 +58,13 @@ def flags(r):
     }
 
 
-def score_and_why(r, f, trade):
+def score_and_why(r, f, trade, noun):
     w, score, why = WEIGHTS, 0, []
     if f["trade_strong"] and not f["primary"]:
-        why.append(f"Sells {trade.lower()} work on website, " +
+        why.append(f"Sells {noun} work on website, " +
                    (f"{trade} only secondary on Google" if f["secondary"] else f"not a {trade} on Google"))
     elif not f["primary"]:
-        why.append(f"{trade} only secondary on Google" if f["secondary"] else f"Does {trade.lower()} work, no {trade} category on Google")
+        why.append(f"{trade} only secondary on Google" if f["secondary"] else f"Does {noun} work, no {trade} category on Google")
     if f["no_site"]:
         score += w["no_site"]; why.append("No website")
     elif f["site_down"]:
@@ -117,11 +117,12 @@ def agency_type(name, domain, specialist_re):
 
 def annotate(rows, prof, count_rows=None):
     trade = prof["primary_category"]
+    noun = prof.get("trade_noun") or prof.get("listing_text_like") or trade.lower()
     for r in rows:
         f = flags(r)
         r["_f"] = f
         r["priority_tier"] = 1 if (f["trade_strong"] and not f["primary"]) else 3 if f["primary"] else 2
-        r["priority_score"], r["why_them"] = score_and_why(r, f, trade)
+        r["priority_score"], r["why_them"] = score_and_why(r, f, trade, noun)
     clients = Counter(r["agency"] for r in (count_rows if count_rows is not None else rows) if r.get("agency"))
     for r in rows:
         r["agency_type"] = agency_type(r.get("agency", ""), r.get("agency_website", ""), prof.get("specialist_agency_regex"))

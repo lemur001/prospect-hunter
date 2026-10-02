@@ -5,11 +5,21 @@ categories that name the trade in their listing; and (via the category filter) b
 a secondary category. Pages are cached under runs/<run>/raw/, so a re-run never pays twice.
 """
 import glob
+import hashlib
 import json
 import os
 
 from . import location
 from .providers import listings_dataforseo as listings
+
+
+MAX_CONDITIONS = 8  # provider limit per query (error 40501 above it)
+
+
+def _conditions(f):
+    return sum(_conditions(x) for x in f) if isinstance(f, list) and f and isinstance(f[0], list) \
+        else (1 if isinstance(f, list) and len(f) == 3 and isinstance(f[0], str) else
+              sum(_conditions(x) for x in f if isinstance(x, list)))
 
 
 def jobs(prof, loc, criteria):
@@ -25,6 +35,10 @@ def jobs(prof, loc, criteria):
         out.append(("related", {"categories": prof["related_category_ids"],
                                 "filters": [[["title", "ilike", f"%{like}%"], "or", ["description", "ilike", f"%{like}%"]],
                                             "and", ["category", "<>", prof.get("primary_category", "")], "and"] + base}))
+    for name, q in out:
+        n = _conditions(q["filters"])
+        if n > MAX_CONDITIONS:
+            raise ValueError(f"query {name!r} has {n} filter conditions; the provider allows {MAX_CONDITIONS}")
     return out
 
 
@@ -36,12 +50,14 @@ def run(run_dir, prof, loc, criteria, budget, log=print, max_pages=None):
         while total is None or offset < total:
             if max_pages is not None and offset // 1000 >= max_pages:
                 break
-            res, spent = listings.search_page(query, offset, os.path.join(raw, f"{name}-{offset:05d}.json"),
+            # cache key includes the exact query, so a changed filter never reuses stale pages
+            qkey = hashlib.sha1(json.dumps(query, sort_keys=True).encode()).hexdigest()[:10]
+            res, spent = listings.search_page(query, offset, os.path.join(raw, f"{name}-{qkey}-{offset:05d}.json"),
                                               budget, "listings")
             total_cost += spent
             total = res.get("total_count") or 0
             log(f"  {name}: offset {offset}, {len(res.get('items') or [])} of {total:,}")
-            offset += 1000
+            offset += res.get("_limit") or 1000
     return total_cost
 
 

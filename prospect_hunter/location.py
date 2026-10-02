@@ -75,15 +75,21 @@ def filters(loc):
     if loc["type"] == "radius":
         dlat = loc["miles"] / 69.0
         dlng = loc["miles"] / (69.17 * max(0.2, math.cos(math.radians(loc["lat"]))))
-        return [US, "and", ["latitude", ">", loc["lat"] - dlat], "and", ["latitude", "<", loc["lat"] + dlat], "and",
+        # No country clause here: the box already pins the area, and the provider allows at most 8 filter
+        # conditions per query (the related-trade query uses the other 4).
+        return [["latitude", ">", loc["lat"] - dlat], "and", ["latitude", "<", loc["lat"] + dlat], "and",
                 ["longitude", ">", loc["lng"] - dlng], "and", ["longitude", "<", loc["lng"] + dlng]]
     if loc["type"] == "state":
-        return [US, "and", ["address", "regex", f", {loc['state']} \\d{{5}}"]]
+        # provider 'regex' rejected \d patterns (0 rows); a case-sensitive like on ", ST " is reliable,
+        # and contains() re-checks the parsed state locally
+        return [US, "and", ["address", "like", f"%, {loc['state']} %"]]
     return [US, "and", NO_AKHI]
 
 
 def contains(loc, item):
-    """Exact check after the coarse provider filter (bounding box -> circle)."""
+    """Exact check after the coarse provider filter (bounding box -> circle; state -> parsed state)."""
+    if loc["type"] == "state":
+        return state_of(item.get("address")) == loc["state"]
     if loc["type"] != "radius":
         return True
     lat, lng = item.get("latitude"), item.get("longitude")
