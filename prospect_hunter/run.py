@@ -17,6 +17,7 @@ from .budget import Budget, BudgetExceeded
 from .providers import listings_dataforseo as listings
 from .providers import registry_apify as registry
 from .providers import registry_shelvick as registry2
+from .providers import registry as registry_router
 from .providers import reviews_dataforseo as reviews_provider
 from .util import ROOT, config, dump, jsonl_by, load, slug
 
@@ -182,26 +183,20 @@ def run(params, log=print):
     if mode in ("check", "flagged"):
         want = {"check"} if mode == "check" else {"check", "remove"}
         cands = [r for r in rows if (decisions.get(r["place_id"]) or {}).get("decision") in want]
-        prim = [r for r in cands if registry.supported(r["state"])]
-        sec = [r for r in cands if not registry.supported(r["state"]) and registry2.supported(r["state"])]
         by_state = {}
-        for r in sec:
-            by_state.setdefault(r["state"], []).append(r)
-        est = sum(registry.worst_case_for(r["name"]) for r in prim) + \
-            sum(registry2.worst_case(len(v), st) for st, v in by_state.items())
-        log(f"5b registry: {len(cands)} listings to decide, {len(prim) + len(sec)} in covered states, worst case ${est:.3f}")
+        for r in cands:
+            if registry_router.order(r["state"]):
+                by_state.setdefault(r["state"], []).append(r)
+        est = registry_router.worst_case({st: [r["name"] for r in rs] for st, rs in by_state.items()})
+        log(f"5b registry: {len(cands)} listings to decide, {sum(len(v) for v in by_state.values())} in covered states, "
+            f"worst case ${est:.3f}")
         if est > budget.remaining:
             log(f"  registry: skipped (needs ~${est:.3f}, budget left ${budget.remaining:.3f}); "
                 "those listings stay 'check by hand'")
-            summary_registry = {"skipped": True, "needed_usd": round(est, 3), "listings": len(prim) + len(sec)}
+            summary_registry = {"skipped": True, "needed_usd": round(est, 3), "listings": sum(len(v) for v in by_state.values())}
         else:
-            results = {}
-            for r in prim:
-                results[r["place_id"]] = registry.lookup(r["name"], r["state"], budget)
-            for st, rs in by_state.items():
-                many = registry2.lookup_many([r["name"] for r in rs], st, budget)
-                for r in rs:
-                    results[r["place_id"]] = many[r["name"]]
+            decided = registry_router.decide({st: [r["name"] for r in rs] for st, rs in by_state.items()}, budget, log)
+            results = {r["place_id"]: decided[(r["state"], r["name"])] for rs in by_state.values() for r in rs}
             for r in cands:
                 res = results.get(r["place_id"]) or {"result": "unsupported", "state": r["state"]}
                 reg[r["place_id"]] = res

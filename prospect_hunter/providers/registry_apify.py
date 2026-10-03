@@ -29,6 +29,7 @@ def strip_legal(name):
     s = (name or "").strip()
     while True:
         t = LEGAL.sub("", s).strip(" ,.")
+        t = re.sub(r"[\s,]+(&|and)$", "", t, flags=re.I).strip(" ,.")  # "McCormick & Company" -> "McCormick"
         if t == s:
             return t
         s = t
@@ -98,9 +99,12 @@ def lookup(name, state, budget, stage="registry"):
         return {"result": "unsupported", "state": state}
     target = match_key(name)
     out = {"result": "not_found", "state": state, "queries": [], "match": None, "checked": str(date.today())}
+    capped = False
     for q in queries(name):
         out["queries"].append(q)
-        for it in _search(q, state, budget, stage):
+        items = _search(q, state, budget, stage)
+        capped = capped or len(items) >= settings()["max_results"]
+        for it in items:
             if match_key(it.get("entityName")) == target:
                 rec = {k: it.get(k) for k in ("entityName", "entityType", "status", "registrationDate", "filingId")}
                 st = str(rec["status"] or "").lower()
@@ -111,4 +115,6 @@ def lookup(name, state, budget, stage="registry"):
         if out["match"]:
             out["result"] = "registered"
             break
+    if not out["match"] and capped:  # the exact record may be past the cap ('WESBANCO, INC.' after 10 'WESBANCO BANK ...')
+        out["result"] = "inconclusive"
     return out

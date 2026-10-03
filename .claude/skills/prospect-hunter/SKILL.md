@@ -54,11 +54,14 @@ Run with `"dry_run": true` first. It spends nothing and returns the plan and the
   `min_rating`.
 - business registry (when `registry_check` is `check` or `flagged`): only for listings the lead-gen screen can't
   decide. The price is the same in every state: a small charge per search plus one per result returned, with
-  results capped. An unregistered name costs only the search charge. Two registry providers are routed by state (`config.json` → `registry`). The primary covers 28
-  states. The secondary covers 17 more (AK, ME, MN, SC, CA, DE, LA, MA, MD, MI, NC, NH, NV, OH, OK, TN, WA): a miss
-  there is free and a found record is billed (higher in its "extended" states). Not covered: AZ, IN, KS, NE, SD,
-  WY. Listings there are skipped at no charge and stay "check by hand". (IN, KS and SD's own sites require a
-  captcha; NE is changing systems; AZ could use the cheap contractor-license lookup if the user wants that rule.) The dry run shows the worst case. If the budget can't cover it, the stage is skipped, not
+  results capped. An unregistered name costs only the search charge. Three registry providers are routed by state (`providers/registry.py`, `config.json` → `registry`):
+  provider 2 (44 states + DC; misses free) goes first, except in its higher-priced states, where
+  provider 1 goes first; provider 3 covers Wyoming. **Every provider must find that state's canary**, a
+  business known to be registered there and checked once a day, before its "not registered" answers count.
+  A live test on 2026-10-03 found provider 1 silently returning nothing in MT, NJ, UT and WI, and provider 2
+  failing in SC, so this check is essential. Failed, inconclusive (result cap hit) or unsupported lookups never
+  count as "not registered"; those listings stay "check by hand". No registry: AZ, IN, KS, NE, SD (their own
+  sites require a captcha). The dry run shows the worst case. If the budget can't cover it, the stage is skipped, not
   half-run.
 - everything else (website crawl, lead-gen screen, agencies, scoring, workbook) is free.
 

@@ -18,10 +18,10 @@ from .registry_apify import match_key, strip_legal
 
 ACTOR = "shelvick~business-entity-lien-search"
 # The endings contractors use (punctuation is ignored by the registry, so "L.L.C." == "LLC").
-ENDINGS = ["", "LLC", "Inc", "Incorporated", "Corp", "Corporation", "Co", "Company", "Ltd"]
+ENDINGS = ["", "LLC", "Inc", "Incorporated", "Corp", "Corporation", "Co", "Company", "Ltd", "Limited"]
 # Round 1 covers most businesses; round 2 runs only for names round 1 didn't find. Misses are free, so an
 # unregistered name costs nothing either way, and a registered one stops after its first round.
-ROUNDS = [["", "LLC", "Inc"], ["Incorporated", "Corp", "Corporation", "Co", "Company", "Ltd"]]
+ROUNDS = [["", "LLC", "Inc"], ["Incorporated", "Corp", "Corporation", "Co", "Company", "Ltd", "Limited"]]
 MAX_NAMES_PER_RUN = 20  # actor input limit
 
 
@@ -83,7 +83,7 @@ def lookup_many(names, state, budget, stage="registry"):
             todo.append((n, p))
     if not todo:
         return out
-    found, status = {}, "SUCCEEDED"
+    found, status, failed = {}, "SUCCEEDED", set()
     for endings in ROUNDS:
         names_left = [t for t in todo if t[0] not in found]
         if not names_left:
@@ -101,6 +101,8 @@ def lookup_many(names, state, budget, stage="registry"):
             if st != "SUCCEEDED":
                 status = st
             for it in items:
+                if it.get("status") not in ("completed", "no_match"):  # failed / unavailable / not covered
+                    failed.add(variants.get(it.get("query")))
                 if it.get("status") == "completed" and it.get("legal_name"):
                     n = variants.get(it.get("query"))
                     if n and match_key(it["legal_name"]) == match_key(n):
@@ -113,8 +115,9 @@ def lookup_many(names, state, budget, stage="registry"):
         res = {"result": "registered" if n in found else "not_found", "state": state, "match": found.get(n),
                "queries": [f"{strip_legal(n)} (+ legal endings, exact)"], "provider": "registry2",
                "checked": time.strftime("%Y-%m-%d")}
-        if status != "SUCCEEDED":
-            res = {"result": "error", "state": state, "provider": "registry2", "detail": status}
+        if status != "SUCCEEDED" or (n in failed and n not in found):
+            res = {"result": "error", "state": state, "provider": "registry2",
+                   "detail": status if status != "SUCCEEDED" else "registry lookup failed for this state"}
         else:
             os.makedirs(os.path.dirname(p), exist_ok=True)
             json.dump(res, open(p, "w"))
