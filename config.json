@@ -15,7 +15,10 @@
   "listings_row": 0.00036,
   "reviews_per_business": 0.00075,
   "registry_search": 0.002,
-  "registry_result": 0.002
+  "registry_result": 0.002,
+  "registry2_record": 0.005,
+  "registry2_record_extended": 0.04,
+  "registry2_start": 5e-05
  },
  "lead_gen_hunter_path": "~/lead-gen-hunter",
  "shared_dir": "~/shared/prospect-hunter",
@@ -25,7 +28,7 @@
   "parse_workers": 4
  },
  "registry": {
-  "_note": "Actor coverage as of 2026-10-02; other states are skipped (no charge).",
+  "_note": "Primary provider covers 'states'; secondary covers 'states_secondary' (misses free, hits billed per record). Not covered anywhere: AZ, IN, KS, NE, SD, WY.",
   "max_results": 10,
   "states": [
    "AL",
@@ -56,6 +59,39 @@
    "VT",
    "WI",
    "WV"
+  ],
+  "states_secondary": [
+   "AK",
+   "ME",
+   "MN",
+   "SC",
+   "CA",
+   "DE",
+   "LA",
+   "MA",
+   "MD",
+   "MI",
+   "NC",
+   "NH",
+   "NV",
+   "OH",
+   "OK",
+   "TN",
+   "WA"
+  ],
+  "states_secondary_extended": [
+   "CA",
+   "DE",
+   "LA",
+   "MA",
+   "MD",
+   "MI",
+   "NC",
+   "NV",
+   "OH",
+   "OK",
+   "TN",
+   "WA"
   ]
  }
 }

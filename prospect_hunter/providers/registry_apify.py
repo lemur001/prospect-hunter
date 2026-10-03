@@ -103,7 +103,10 @@ def lookup(name, state, budget, stage="registry"):
         for it in _search(q, state, budget, stage):
             if match_key(it.get("entityName")) == target:
                 rec = {k: it.get(k) for k in ("entityName", "entityType", "status", "registrationDate", "filingId")}
-                if not out["match"] or "good" in str(rec["status"]).lower() or "active" in str(rec["status"]).lower():
+                st = str(rec["status"] or "").lower()
+                active = ("good" in st or st.startswith("active")) and "inactive" not in st
+                prev = str((out["match"] or {}).get("status") or "").lower()
+                if not out["match"] or (active and ("inactive" in prev or not ("good" in prev or prev.startswith("active")))):
                     out["match"] = rec
         if out["match"]:
             out["result"] = "registered"

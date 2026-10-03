@@ -54,9 +54,11 @@ Run with `"dry_run": true` first. It spends nothing and returns the plan and the
   `min_rating`.
 - business registry (when `registry_check` is `check` or `flagged`): only for listings the lead-gen screen can't
   decide. The price is the same in every state: a small charge per search plus one per result returned, with
-  results capped. An unregistered name costs only the search charge. The registry provider covers a fixed set of
-  states (`config.json` → `registry.states`); listings elsewhere are skipped at no charge and stay
-  "check by hand". The dry run shows the worst case. If the budget can't cover it, the stage is skipped, not
+  results capped. An unregistered name costs only the search charge. Two registry providers are routed by state (`config.json` → `registry`). The primary covers 28
+  states. The secondary covers 17 more (AK, ME, MN, SC, CA, DE, LA, MA, MD, MI, NC, NH, NV, OH, OK, TN, WA): a miss
+  there is free and a found record is billed (higher in its "extended" states). Not covered: AZ, IN, KS, NE, SD,
+  WY. Listings there are skipped at no charge and stay "check by hand". (IN, KS and SD's own sites require a
+  captcha; NE is changing systems; AZ could use the cheap contractor-license lookup if the user wants that rule.) The dry run shows the worst case. If the budget can't cover it, the stage is skipped, not
   half-run.
 - everything else (website crawl, lead-gen screen, agencies, scoring, workbook) is free.
 
