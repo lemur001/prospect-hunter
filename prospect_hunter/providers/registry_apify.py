@@ -19,7 +19,38 @@ from ..util import ROOT, config
 
 ACTOR = "whetstonetools~secretary-of-state-business-search"
 API = f"https://api.apify.com/v2/acts/{ACTOR}/run-sync-get-dataset-items"
-SUFFIX = re.compile(r"\b(llc|l\.l\.c|inc|incorporated|corp|corporation|co|company|ltd|pc|p\.c)\b\.?", re.I)
+# Legal endings are dropped on both sides: Google asks profiles not to use them, so a profile may or may not
+# carry "LLC" while the registry record always does. Their presence or absence is never a mismatch.
+LEGAL = re.compile(r"[,\s]+(l\.?l\.?c|p\.?l\.?l\.?c|inc|incorporated|corp|corporation|co|company|ltd|limited|l\.?l\.?p|l\.?p|p\.?c)\.?\s*$",
+                   re.I)
+
+
+def strip_legal(name):
+    s = (name or "").strip()
+    while True:
+        t = LEGAL.sub("", s).strip(" ,.")
+        if t == s:
+            return t
+        s = t
+
+
+def match_key(name):
+    """Comparison form: no legal ending, case-folded, '&' == 'and', punctuation and extra spaces removed."""
+    s = strip_legal(name).lower().replace("&", " and ")
+    s = re.sub(r"[^a-z0-9 ]+", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def queries(name):
+    """At most two searches: the name as written minus its legal ending, and, only if it has punctuation other
+    than '&', the same without that punctuation. '&' is kept, but also searched with spaces around it."""
+    base = re.sub(r"\s+", " ", strip_legal(name)).strip()
+    qs = [base]
+    if re.search(r"\S&|&\S", base):  # registries write 'D & J MASONRY'; 'D&J Masonry' alone finds nothing
+        qs.append(re.sub(r"\s*&\s*", " & ", base))
+    if re.search(r"[^\w\s&]", base):
+        qs.append(re.sub(r"\s+", " ", re.sub(r"[^\w\s&]", "", base)).strip())
+    return [q[:30] for q in dict.fromkeys(q for q in qs if q)]
 
 
 def settings():
@@ -34,24 +65,9 @@ def supported(state):
     return state in settings()["states"]
 
 
-def clean(name):
-    s = SUFFIX.sub(" ", (name or "").lower().replace("&", " and "))
-    s = re.sub(r"[^a-z0-9 ]+", " ", s)
-    return re.sub(r"\s+", " ", s).replace(" and ", " ").strip()
-
-
-def queries(name):
-    raw = re.sub(r"\s+", " ", SUFFIX.sub(" ", name or "")).strip(" ,.-").lower()
-    qs = [clean(name)]
-    if "&" in raw:  # registries store 'J & P MASONRY'
-        qs += [re.sub(r"\s*&\s*", " & ", raw), re.sub(r"\s*&\s*", "&", raw)]
-    return [q[:30] for q in dict.fromkeys(q for q in qs if q)]
-
-
-def worst_case(n_listings_with_amp=0, n_listings=0):
+def worst_case_for(name):
     s = settings()
-    per_search = s["search"] + s["result"] * s["max_results"]
-    return per_search * (n_listings + 2 * n_listings_with_amp)
+    return len(queries(name)) * (s["search"] + s["result"] * s["max_results"])
 
 
 def _cache_path(state, q):
@@ -80,12 +96,12 @@ def lookup(name, state, budget, stage="registry"):
     """Binary: an entity registered under the exact listed name exists ('registered') or not ('not_found')."""
     if not supported(state):
         return {"result": "unsupported", "state": state}
-    target = clean(name)
+    target = match_key(name)
     out = {"result": "not_found", "state": state, "queries": [], "match": None, "checked": str(date.today())}
     for q in queries(name):
         out["queries"].append(q)
         for it in _search(q, state, budget, stage):
-            if clean(it.get("entityName")) == target:
+            if match_key(it.get("entityName")) == target:
                 rec = {k: it.get(k) for k in ("entityName", "entityType", "status", "registrationDate", "filingId")}
                 if not out["match"] or "good" in str(rec["status"]).lower() or "active" in str(rec["status"]).lower():
                     out["match"] = rec

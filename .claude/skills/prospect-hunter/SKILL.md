@@ -92,6 +92,15 @@ Lead-gen screen: a listing is removed when its own evidence reaches 4 points, an
 With `registry_check`, the business registry decides the check-by-hand listings: no entity registered under the
 exact listed name → removed as lead-gen; registered → cleared as a real business. (`flagged` also confirms the
 auto-removed ones.)
+
+Registry search rules (in code, `providers/registry_apify.py`):
+- Drop the legal ending (LLC, Inc., Corp., Co., Ltd., PLLC, LP) and search the name as written.
+- Only if the name has "&" without spaces, also search it spaced ("D&J Masonry" → "D & J Masonry"). The registry
+  stores "D & J MASONRY" and won't find the unspaced form.
+- Only if it has other punctuation (apostrophes, periods, hyphens), also search it without that punctuation.
+- A plain name gets exactly one search. No partial or brand-only searches: they can't change an exact-name result.
+- Match = equal after dropping the legal ending on both sides, case and punctuation, with "&" = "and". A profile
+  with or without "LLC" is never a mismatch, since Google asks profiles not to use legal endings.
 Signals are same-day keyword+city domains, near-sequential phone blocks, its phone on another listing's website,
 bot walls, a keyword+city domain, shared street address, near-identical site text, Lead Gen Hunter's scorer, and
 its confirmed list. Shared tracking IDs and emails are **not** lead-gen evidence (they mean one agency's clients or

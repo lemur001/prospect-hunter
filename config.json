@@ -26,7 +26,7 @@
  },
  "registry": {
   "_note": "Actor coverage as of 2026-10-02; other states are skipped (no charge).",
-  "max_results": 5,
+  "max_results": 10,
   "states": [
    "AL",
    "AR",

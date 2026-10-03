@@ -118,8 +118,7 @@ def run(params, log=print):
         "registry": (f"business-registry lookups only for listings the lead-gen screen can't decide "
                      f"({criteria.get('registry_check')} mode): same price in every state, "
                      f"${registry.settings()['search']} per search + ${registry.settings()['result']} per result "
-                     f"(capped at {registry.settings()['max_results']}), so ${registry.settings()['search']}"
-                     f"-${registry.worst_case(0, 1):.3f} per name; {len(registry.settings()['states'])} states covered, "
+                     f"(capped at {registry.settings()['max_results']}), 1-2 searches per name; {len(registry.settings()['states'])} states covered, "
                      f"others skipped free" if criteria.get("registry_check") in ("check", "flagged") else "off"),
         "everything else": "free (website crawl, lead-gen screen, agencies, scoring, workbook)",
     }
@@ -127,8 +126,7 @@ def run(params, log=print):
             "estimate": estimate, "budget_usd": params.get("budget_usd", 0)}
     if dry:
         return {**base, "status": "dry_run", "spent_usd": budget.spent}
-    if params.get("offline"):
-        budget = Budget(run_dir, 0)
+
 
     # 1. pull (paid, budget-gated per page)
     offline = bool(params.get("offline"))  # use cached provider data only; never call a paid provider
@@ -184,10 +182,10 @@ def run(params, log=print):
         want = {"check"} if mode == "check" else {"check", "remove"}
         cands = [r for r in rows if (decisions.get(r["place_id"]) or {}).get("decision") in want]
         covered = [r for r in cands if registry.supported(r["state"])]
-        est = sum(registry.worst_case(1 if "&" in (r["name"] or "") else 0, 1) for r in covered)
+        est = sum(registry.worst_case_for(r["name"]) for r in covered)
         log(f"5b registry: {len(cands)} listings to decide, {len(covered)} in covered states, worst case ${est:.3f}")
-        if offline or est > budget.remaining:
-            log(f"  registry: skipped ({'offline' if offline else f'needs ~${est:.3f}, budget left ${budget.remaining:.3f}'}); "
+        if est > budget.remaining:
+            log(f"  registry: skipped (needs ~${est:.3f}, budget left ${budget.remaining:.3f}); "
                 "those listings stay 'check by hand'")
             summary_registry = {"skipped": True, "needed_usd": round(est, 3), "listings": len(covered)}
         else:
