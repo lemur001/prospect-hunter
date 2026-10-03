@@ -15,11 +15,12 @@ import sys
 from . import agencies, clean, leadgen, location, merge, niche, pull, scoring
 from .budget import Budget, BudgetExceeded
 from .providers import listings_dataforseo as listings
+from .providers import registry_apify as registry
 from .providers import reviews_dataforseo as reviews_provider
 from .util import ROOT, config, dump, jsonl_by, load, slug
 
 CRITERIA_KEYS = ("min_reviews", "min_rating", "max_days_since_last_review", "exclude_lead_gen", "exclude_franchises",
-                 "include_primary_category")
+                 "include_primary_category", "registry_check")
 EXCEL_UNSAFE = ("+", "=", "-", "@")
 
 
@@ -114,6 +115,12 @@ def run(params, log=print):
                     f"{len(cached_pages)} page(s) already cached (free).",
         "reviews": (f"${reviews_provider.rate()} per business for review dates, only for listings that pass min_rating"
                     if criteria.get("max_days_since_last_review") is not None else "not needed (no recency criterion)"),
+        "registry": (f"business-registry lookups only for listings the lead-gen screen can't decide "
+                     f"({criteria.get('registry_check')} mode): same price in every state, "
+                     f"${registry.settings()['search']} per search + ${registry.settings()['result']} per result "
+                     f"(capped at {registry.settings()['max_results']}), so ${registry.settings()['search']}"
+                     f"-${registry.worst_case(0, 1):.3f} per name; {len(registry.settings()['states'])} states covered, "
+                     f"others skipped free" if criteria.get("registry_check") in ("check", "flagged") else "off"),
         "everything else": "free (website crawl, lead-gen screen, agencies, scoring, workbook)",
     }
     base = {"run": name, "run_dir": run_dir, "niche": prof["slug"], "location": loc, "criteria": criteria,
@@ -170,6 +177,40 @@ def run(params, log=print):
     decisions = leadgen.decide(rows, scores, cl_info, load(os.path.join(run_dir, "leadgen_overrides.json"), {}))
     dump(os.path.join(run_dir, "leadgen_clusters.json"), cls)
 
+    # 5b. business registry as the tie-breaker (paid, budget-gated, cached across runs)
+    reg = {}
+    mode = criteria.get("registry_check")
+    if mode in ("check", "flagged"):
+        want = {"check"} if mode == "check" else {"check", "remove"}
+        cands = [r for r in rows if (decisions.get(r["place_id"]) or {}).get("decision") in want]
+        covered = [r for r in cands if registry.supported(r["state"])]
+        est = sum(registry.worst_case(1 if "&" in (r["name"] or "") else 0, 1) for r in covered)
+        log(f"5b registry: {len(cands)} listings to decide, {len(covered)} in covered states, worst case ${est:.3f}")
+        if offline or est > budget.remaining:
+            log(f"  registry: skipped ({'offline' if offline else f'needs ~${est:.3f}, budget left ${budget.remaining:.3f}'}); "
+                "those listings stay 'check by hand'")
+            summary_registry = {"skipped": True, "needed_usd": round(est, 3), "listings": len(covered)}
+        else:
+            for r in cands:
+                res = registry.lookup(r["name"], r["state"], budget)
+                reg[r["place_id"]] = res
+                d = decisions[r["place_id"]]
+                if res["result"] == "not_found":
+                    d["decision"] = "remove"
+                    d["evidence"] = (f"no entity registered under this name with the {r['state']} Secretary of State | "
+                                     + d["evidence"])
+                elif res["result"] == "registered":
+                    m = res["match"]
+                    d["decision"] = "cleared"
+                    d["evidence"] = f"registered: {m['entityName']} ({m['status']}, since {m['registrationDate']})"
+            for pid in [p for p, d in decisions.items() if d["decision"] == "cleared"]:
+                decisions.pop(pid)
+            from collections import Counter as _C
+            summary_registry = dict(_C(v["result"] for v in reg.values()))
+        dump(os.path.join(run_dir, "registry.json"), {"mode": mode, "results": reg})
+    else:
+        summary_registry = "off"
+
     # 6. agencies (free)
     log("6/8 agencies")
     agency_map, groups = agencies.run(rows, crawl, prof)
@@ -178,6 +219,11 @@ def run(params, log=print):
     # 7. merge, criteria, score
     log("7/8 merging and scoring")
     merge.enrich(rows, crawl, recent, decisions, agency_map, prof)
+    for r in rows:
+        x = reg.get(r["place_id"]) or {}
+        r["registry_result"] = {"registered": "registered", "not_found": "not registered",
+                                "unsupported": "no registry for state"}.get(x.get("result"), "")
+        r["registry_entity"] = (x.get("match") or {}).get("entityName", "")
     keep, cuts = merge.apply(rows, criteria)
     scoring.annotate(keep, prof)
     keep.sort(key=lambda r: (r["priority_tier"], -r["priority_score"], -r["_f"]["reviews"]))
@@ -192,7 +238,7 @@ def run(params, log=print):
                "lead_gen": {"removed": sum(1 for d in decisions.values() if d["decision"] == "remove"),
                             "check_by_hand": sum(1 for d in decisions.values() if d["decision"] == "check"),
                             "clusters": len(cls)},
-               "agencies_found": len(groups), "spent_usd": budget.spent}
+               "registry": summary_registry, "agencies_found": len(groups), "spent_usd": budget.spent}
     dump(os.path.join(run_dir, "summary.json"), summary)
 
     # 8. workbook + publish

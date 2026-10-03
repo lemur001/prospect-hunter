@@ -29,7 +29,7 @@ Get four things. Ask for anything missing in one question.
   4.0+ stars, a review in the last 2 years, lead-gen removed; `wide-net` = 5+ reviews, no rating/recency cutoff)
   or take explicit values. `min_reviews` is required because it's applied in the paid pull and drives the cost.
   The rest (`min_rating`, `max_days_since_last_review`, `exclude_lead_gen`, `exclude_franchises`,
-  `include_primary_category`) only apply when set.
+  `include_primary_category`, `registry_check`: off | check | flagged) only apply when set.
 - **Budget** in dollars. Never assume one. Get it from the person after showing the estimate (step 3).
 
 ## 2. Make sure the trade has a confirmed profile
@@ -52,6 +52,12 @@ Run with `"dry_run": true` first. It spends nothing and returns the plan and the
   per query; a state or nationwide trade can be many pages.
 - review dates: per business, only when `max_days_since_last_review` is set, and only for listings that pass
   `min_rating`.
+- business registry (when `registry_check` is `check` or `flagged`): only for listings the lead-gen screen can't
+  decide. The price is the same in every state: a small charge per search plus one per result returned, with
+  results capped. An unregistered name costs only the search charge. The registry provider covers a fixed set of
+  states (`config.json` → `registry.states`); listings elsewhere are skipped at no charge and stay
+  "check by hand". The dry run shows the worst case. If the budget can't cover it, the stage is skipped, not
+  half-run.
 - everything else (website crawl, lead-gen screen, agencies, scoring, workbook) is free.
 
 Tell the person the estimate and ask for a budget. For an untested trade or a big area, suggest
@@ -83,6 +89,9 @@ tier counts; lead-gen removed or check-by-hand; agencies found; spend. Point to 
   fit (review count, rating, reachable).
 
 Lead-gen screen: a listing is removed when its own evidence reaches 4 points, and marked "check by hand" at 2–3.
+With `registry_check`, the business registry decides the check-by-hand listings: no entity registered under the
+exact listed name → removed as lead-gen; registered → cleared as a real business. (`flagged` also confirms the
+auto-removed ones.)
 Signals are same-day keyword+city domains, near-sequential phone blocks, its phone on another listing's website,
 bot walls, a keyword+city domain, shared street address, near-identical site text, Lead Gen Hunter's scorer, and
 its confirmed list. Shared tracking IDs and emails are **not** lead-gen evidence (they mean one agency's clients or

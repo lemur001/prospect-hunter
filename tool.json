@@ -19,7 +19,7 @@
    },
    "criteria": {
     "type": "object",
-    "description": "min_reviews (required, applied in the paid pull), min_rating, max_days_since_last_review, exclude_lead_gen, exclude_franchises, include_primary_category. Unset = not applied."
+    "description": "min_reviews (required, applied in the paid pull), min_rating, max_days_since_last_review, exclude_lead_gen, exclude_franchises, include_primary_category. Unset = not applied. registry_check: off | check (look up only listings the lead-gen screen can't decide) | flagged (also confirm auto-removed)."
    },
    "budget_usd": {
     "type": "number",

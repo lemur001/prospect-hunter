@@ -1,12 +1,61 @@
 {
  "_note": "Install settings. Providers pick adapters; secrets are looked up by name via prospect_hunter.secrets.",
- "providers": {"listings": "dataforseo", "reviews": "dataforseo"},
- "secret_names": {"dataforseo_login": "DATAFORSEO_LOGIN", "dataforseo_password": "DATAFORSEO_PASSWORD"},
+ "providers": {
+  "listings": "dataforseo",
+  "reviews": "dataforseo",
+  "registry": "apify"
+ },
+ "secret_names": {
+  "dataforseo_login": "DATAFORSEO_LOGIN",
+  "dataforseo_password": "DATAFORSEO_PASSWORD",
+  "apify_token": "APIFY_TOKEN"
+ },
  "rates_usd": {
-  "listings_request": 0.012, "listings_row": 0.00036,
-  "reviews_per_business": 0.00075
+  "listings_request": 0.012,
+  "listings_row": 0.00036,
+  "reviews_per_business": 0.00075,
+  "registry_search": 0.002,
+  "registry_result": 0.002
  },
  "lead_gen_hunter_path": "~/lead-gen-hunter",
  "shared_dir": "~/shared/prospect-hunter",
- "crawl": {"concurrency": 50, "timeout_s": 30, "parse_workers": 4}
+ "crawl": {
+  "concurrency": 50,
+  "timeout_s": 30,
+  "parse_workers": 4
+ },
+ "registry": {
+  "_note": "Actor coverage as of 2026-10-02; other states are skipped (no charge).",
+  "max_results": 5,
+  "states": [
+   "AL",
+   "AR",
+   "CO",
+   "CT",
+   "DC",
+   "FL",
+   "GA",
+   "HI",
+   "IA",
+   "ID",
+   "IL",
+   "KY",
+   "MO",
+   "MS",
+   "MT",
+   "ND",
+   "NJ",
+   "NM",
+   "NY",
+   "OR",
+   "PA",
+   "RI",
+   "TX",
+   "UT",
+   "VA",
+   "VT",
+   "WI",
+   "WV"
+  ]
+ }
 }
