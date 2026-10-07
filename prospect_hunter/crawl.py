@@ -74,8 +74,11 @@ def decode_cf(hexstr):
         return ""
 
 
+LONG_RUN = re.compile(r"[A-Za-z0-9._%+-]{200,}")  # base64 blobs etc.: no email is this long, and they make the email patterns crawl
+
+
 def emails_in(page):
-    text = html.unescape(page)
+    text = LONG_RUN.sub(" ", html.unescape(page))
     found = set(EMAIL.findall(text)) | {decode_cf(h) for h in CFEMAIL.findall(page)}
     for local, dom in OBFUSCATED.findall(text):
         found.add(f"{local}@{re.sub(r'\s*[\[\(\{]\s*dot\s*[\]\)\}]\s*', '.', dom, flags=re.I)}")
@@ -156,7 +159,10 @@ def analyze(content, encoding, page_url, prof, name, city):
         if href.lower().startswith("mailto:"):
             emails |= emails_in(href[7:].split("?")[0].strip())
             continue
-        u = urljoin(page_url, href)
+        try:
+            u = urljoin(page_url, href)
+        except ValueError:  # malformed href, e.g. a bracketed host
+            continue
         if site_host(u) != host:
             continue
         lab = TAGS.sub(" ", label)
@@ -179,7 +185,10 @@ def analyze(content, encoding, page_url, prof, name, city):
         if c and not re.match(r"^(the|our|us|you|your|a|an)\b", c, re.I):
             credits.append(m.group(0)[:90].strip())
     for href, label in LINK.findall(footer):
-        u = urljoin(page_url, href)
+        try:
+            u = urljoin(page_url, href)
+        except ValueError:
+            continue
         d = reg_domain(u)
         if not d or site_host(u) == host or any(s in u.lower() for s in SKIP_LINK_DOMAINS):
             continue
@@ -308,7 +317,12 @@ async def crawl_pass(sites, meta, prof, out_path, conc, timeout_s, log, label, e
 
         await asyncio.gather(*(one(s) for s in sites))
         out.close()
-    pool.shutdown()
+    # a parse that was timed out above may still be running in a worker; don't wait for it
+    procs = list((getattr(pool, "_processes", None) or {}).values())
+    pool.shutdown(wait=False, cancel_futures=True)
+    for p in procs:
+        if p.is_alive():
+            p.terminate()
 
 
 async def main(run_dir, log=print):

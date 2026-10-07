@@ -26,7 +26,7 @@
  "crawl": {
   "concurrency": 50,
   "timeout_s": 30,
-  "parse_workers": 4
+  "parse_workers": 16
  },
  "registry": {
   "_note": "Primary provider covers 'states'; secondary covers 'states_secondary' (misses free, hits billed per record). Not covered anywhere: AZ, IN, KS, NE, SD, WY.",

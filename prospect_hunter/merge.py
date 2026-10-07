@@ -73,10 +73,18 @@ def website_level(r, c, prof=None):
 
 
 def trade_evidence(r):
-    """Does anything say this business sells the trade? Category, profile text, Google services or the website."""
-    return (r["_status"] in ("primary", "secondary")
-            or r["trade_found_in"] in ("name", "description", "Google services")
-            or r["website_level"] in (LEVELS[0], LEVELS[1]))
+    """Does anything say this business sells the trade?
+    - the trade's category (primary or secondary), or Google services that list it: yes;
+    - a Strong or Light website: yes;
+    - other trades (pool, concrete, painting): the website decides. A profile mention only counts when the website
+      couldn't be checked (no site, blocked, down, broken link). Related trades: a profile mention counts."""
+    site = r["website_level"]
+    if r["_status"] in ("primary", "secondary") or r["trade_found_in"] == "Google services" or site in (LEVELS[0], LEVELS[1]):
+        return True
+    on_profile = r["trade_found_in"] in ("name", "description")
+    if r.get("category_fit", "").startswith("Other trade"):
+        return on_profile and site in LEVELS[4:]
+    return on_profile
 
 
 def enrich(rows, crawl, reviews, decisions, agency_map, prof):
