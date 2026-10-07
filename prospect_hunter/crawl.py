@@ -136,6 +136,11 @@ WORD = re.compile(r"[a-z]+")
 STOP_EXTRA = {"llc", "inc", "co", "company"}
 
 
+def url_words(u):
+    """'/services/deck-cleaning/' -> 'services deck cleaning', so URL words get the same false-context check as text."""
+    return re.sub(r"[-_/.?=&]+", " ", urlparse(u).path if "://" in u else u.split("?")[0]).strip()
+
+
 def analyze(content, encoding, page_url, prof, name, city):
     """Everything from one homepage. Runs in a worker process."""
     raw = content[:MAX_BYTES].decode(encoding or "utf-8", errors="replace")
@@ -157,7 +162,7 @@ def analyze(content, encoding, page_url, prof, name, city):
         lab = TAGS.sub(" ", label)
         if CONTACTISH.search(href + " " + lab[:200]) and u not in contact_links and u != page_url:
             contact_links.append(u)
-        if not trade_page and (word.search(href.replace("-", " ").replace("_", " ")) or niche_mod.term_hits(prof, lab)):
+        if not trade_page and (niche_mod.term_hits(prof, url_words(href)) or niche_mod.term_hits(prof, lab)):
             trade_page = u
     title = html.unescape(TAGS.sub(" ", TITLE.search(raw).group(1))).strip() if TITLE.search(raw) else ""
     h1m = H1.search(raw)
@@ -198,6 +203,7 @@ def analyze(content, encoding, page_url, prof, name, city):
     return {
         "emails": sorted(emails), "contact_links": contact_links[:2],
         "trade_mentions": niche_mod.term_hits(prof, visible), "trade_page": trade_page,
+        "trade_mentions_raw": len(re.findall(prof["term_regex"], visible, re.I)),
         "trade_in_title": bool(niche_mod.term_hits(prof, title)), "trade_in_h1": bool(niche_mod.term_hits(prof, h1)),
         "title": title[:150],
         "google_ads_tag": bool(re.search(r"\bAW-\d{6,}", raw)),
@@ -242,9 +248,18 @@ async def crawl_site(client, pool, website, prof, name, city):
     if r is None and start.startswith("https://"):
         t0 = time.monotonic()
         r, err, resp = await fetch(client, "http://" + start[8:])
+    root = urlunparse((urlparse(start).scheme, urlparse(start).netloc, "/", "", "", ""))
+    retried_root = False
+    if r is None and root != start and err not in ("403", "429", "503"):
+        # Google profiles often link a deep page or a tracking URL that's broken while the homepage works
+        t0 = time.monotonic()
+        r, err2, resp2 = await fetch(client, root)
+        retried_root = True
+        if r is None:
+            err, resp = err2 or err, resp2 if resp2 is not None else resp
     secs = round(time.monotonic() - t0, 2)
     if r is None:
-        out = {"website": website, "error": err, "homepage_seconds": secs}
+        out = {"website": website, "error": err, "homepage_seconds": secs, "retried_root": retried_root}
         if resp is not None and err in ("403", "429", "503"):
             body = resp.text[:20000] if resp.content else ""
             out["server"] = resp.headers.get("server", "")
@@ -259,9 +274,41 @@ async def crawl_site(client, pool, website, prof, name, city):
         if pr is not None:
             for e in await loop.run_in_executor(pool, page_emails, pr.content, pr.encoding):
                 emails.setdefault(e, str(pr.url))
-    return {"website": website, "error": None, "final_url": home, "homepage_seconds": secs,
+    return {"website": website, "error": None, "final_url": home, "homepage_seconds": secs, "retried_root": retried_root,
             "homepage_status": r.status_code, "homepage_kb": round(len(r.content) / 1024),
             "https": home.startswith("https://"), "emails": emails, **a}
+
+
+RETRY_ERRORS = {"ReadTimeout", "ConnectTimeout", "PoolTimeout", "WriteTimeout", "TimeoutError", "ConnectError",
+                "RemoteProtocolError", "ReadError", "500", "502", "503", "504", "429"}
+
+
+async def crawl_pass(sites, meta, prof, out_path, conc, timeout_s, log, label, extra=None):
+    pool = ProcessPoolExecutor(max_workers=int(config().get("crawl", {}).get("parse_workers", 4)))
+    sem = asyncio.Semaphore(conc)
+    n = 0
+    async with httpx.AsyncClient(headers={"User-Agent": UA}, follow_redirects=True, verify=False,
+                                 timeout=httpx.Timeout(float(timeout_s), connect=min(15.0, float(timeout_s))),
+                                 limits=httpx.Limits(max_connections=conc * 2)) as client:
+        out = open(out_path, "a")
+
+        async def one(site):
+            nonlocal n
+            async with sem:
+                try:
+                    res = await asyncio.wait_for(crawl_site(client, pool, site, prof, *meta[site]), timeout_s * 4)
+                except Exception as ex:
+                    res = {"website": site, "error": type(ex).__name__}
+            res.update(extra or {})
+            out.write(json.dumps(res) + "\n")
+            out.flush()
+            n += 1
+            if n % 250 == 0:
+                log(f"  {label}: {n:,}/{len(sites):,}")
+
+        await asyncio.gather(*(one(s) for s in sites))
+        out.close()
+    pool.shutdown()
 
 
 async def main(run_dir, log=print):
@@ -272,35 +319,21 @@ async def main(run_dir, log=print):
         if r["website"]:
             meta.setdefault(r["website"], (r["name"], r["city"]))
     out_path = os.path.join(run_dir, "crawl.jsonl")
-    done = set(jsonl_by(out_path))
+    done = jsonl_by(out_path)
     todo = [s for s in sorted(meta) if s not in done]
     cfg = config().get("crawl", {})
     conc = int(cfg.get("concurrency", 50))
+    timeout_s = float(cfg.get("timeout_s", 30))
     log(f"  crawl: {len(meta):,} websites, {len(done):,} cached, {len(todo):,} to fetch")
-    pool = ProcessPoolExecutor(max_workers=int(cfg.get("parse_workers", 4)))
-    sem = asyncio.Semaphore(conc)
-    n = 0
-    async with httpx.AsyncClient(headers={"User-Agent": UA}, follow_redirects=True, verify=False,
-                                 timeout=httpx.Timeout(float(cfg.get("timeout_s", 30)), connect=15.0),
-                                 limits=httpx.Limits(max_connections=conc * 2)) as client:
-        out = open(out_path, "a")
-
-        async def one(site):
-            nonlocal n
-            async with sem:
-                try:
-                    res = await asyncio.wait_for(crawl_site(client, pool, site, prof, *meta[site]), 120)
-                except Exception as ex:
-                    res = {"website": site, "error": type(ex).__name__}
-            out.write(json.dumps(res) + "\n")
-            out.flush()
-            n += 1
-            if n % 250 == 0:
-                log(f"  crawl: {n:,}/{len(todo):,}")
-
-        await asyncio.gather(*(one(s) for s in todo))
-        out.close()
-    pool.shutdown()
+    if todo:
+        await crawl_pass(todo, meta, prof, out_path, conc, timeout_s, log, "crawl")
+    # Second pass for slow or flaky hosts: fewer at once, longer timeout. Once per site.
+    done = jsonl_by(out_path)
+    retry = [s for s in sorted(meta) if s in done and done[s].get("error") in RETRY_ERRORS and not done[s].get("slow_retry")]
+    if retry:
+        log(f"  crawl: retrying {len(retry):,} slow or flaky sites with a longer timeout")
+        await crawl_pass(retry, meta, prof, out_path, max(5, conc // 5), float(cfg.get("retry_timeout_s", 60)), log,
+                         "retry", {"slow_retry": True})
     log("  crawl: finished")
 
 

@@ -22,7 +22,7 @@ from .providers import reviews_dataforseo as reviews_provider
 from .util import ROOT, config, dump, jsonl_by, load, slug
 
 CRITERIA_KEYS = ("min_reviews", "min_rating", "max_days_since_last_review", "exclude_lead_gen", "exclude_franchises",
-                 "include_primary_category", "registry_check")
+                 "include_primary_category", "registry_check", "service_area")
 EXCEL_UNSAFE = ("+", "=", "-", "@")
 
 
@@ -142,9 +142,9 @@ def run(params, log=print):
 
     # 2. clean
     log("2/8 cleaning")
-    rows, drops = clean.run(items, prof)
+    rows, fits = clean.run(items, prof)
     dump(os.path.join(run_dir, "rows.json"), rows)
-    log(f"  kept {len(rows):,} of {len(items):,}; dropped {dict(drops)}")
+    log(f"  {len(rows):,} listings, all kept and tagged: {dict(fits)}")
 
     # 3. crawl websites (free)
     log("3/8 crawling websites (free)")
@@ -155,7 +155,11 @@ def run(params, log=print):
     recent = {}
     if criteria.get("max_days_since_last_review") is not None:
         log("4/8 review dates")
-        cids = [str(r["cid"]) for r in rows if r["cid"] and merge.passes_rating(r, criteria)]
+        # only rows something says sell the trade, and only if they pass the rating cut: never pay for a row we'd hide
+        for r in rows:
+            r["website_level"] = merge.website_level(r, crawl.get(r["website"]), prof)
+        cids = [str(r["cid"]) for r in rows if r["cid"] and merge.passes_rating(r, criteria) and merge.trade_evidence(r)
+                and r.get("excluded_by_name_rule") != "yes"]
         if offline:
             cids = [c for c in cids if c in jsonl_by(os.path.join(run_dir, "reviews.jsonl"), "cid")]
         try:
@@ -180,6 +184,9 @@ def run(params, log=print):
     # 5b. business registry as the tie-breaker (paid, budget-gated, cached across runs)
     reg = {}
     mode = criteria.get("registry_check")
+    if offline and mode in ("check", "flagged"):
+        log("5b registry: skipped (offline: no paid lookups)")
+        mode = "off"
     if mode in ("check", "flagged"):
         want = {"check"} if mode == "check" else {"check", "remove"}
         cands = [r for r in rows if (decisions.get(r["place_id"]) or {}).get("decision") in want]
@@ -231,15 +238,18 @@ def run(params, log=print):
                                 "unsupported": "no registry for state"}.get(x.get("result"), "")
         r["registry_entity"] = (x.get("match") or {}).get("entityName", "")
     keep, cuts = merge.apply(rows, criteria)
-    scoring.annotate(keep, prof)
+    scoring.annotate(rows, prof, count_rows=keep)  # every row gets a tier and score; agency counts are on the list
     keep.sort(key=lambda r: (r["priority_tier"], -r["priority_score"], -r["_f"]["reviews"]))
     fields = [k for k in rows[0].keys() if not k.startswith("_")] if rows else []
     _write_csv(os.path.join(run_dir, "all.csv"), rows, fields)
-    pfields = ["priority_tier", "priority_score", "why_them"] + fields + ["agency_type", "agency_trade_clients_on_list"]
+    pfields = ["priority_tier", "priority_score", "why_them"] + [f for f in fields if f not in (
+        "priority_tier", "priority_score", "why_them", "agency_type", "agency_trade_clients_on_list")] + [
+        "agency_type", "agency_trade_clients_on_list"]
     _write_csv(os.path.join(run_dir, "prospects.csv"), keep, pfields)
     dump(os.path.join(run_dir, "prospects.json"), keep)
+    dump(os.path.join(run_dir, "all_rows.json"), [{k: v for k, v in r.items() if k != "_f"} for r in rows])
     summary = {**base, "status": "done", "generated": dt.date.today().isoformat(), "location_label": loc["label"],
-               "pulled": len(items), "in_trade": len(rows), "prospects": len(keep), "cuts": dict(cuts),
+               "pulled": len(items), "in_trade": sum(1 for r in rows if r.get("trade_evidence") == "yes"), "prospects": len(keep), "cuts": dict(cuts),
                "tiers": {str(t): sum(1 for r in keep if r["priority_tier"] == t) for t in (1, 2, 3)},
                "lead_gen": {"removed": sum(1 for d in decisions.values() if d["decision"] == "remove"),
                             "check_by_hand": sum(1 for d in decisions.values() if d["decision"] == "check"),

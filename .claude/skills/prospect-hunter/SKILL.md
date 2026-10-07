@@ -75,10 +75,19 @@ python3 -m prospect_hunter run '{"niche": "...", "location": {...}, "preset": ".
                                  "budget_usd": N}'
 ```
 
-Stages: pull, clean to the trade, crawl each website once, review dates, lead-gen screen, agencies, merge and apply
-criteria, score, workbook, publish to the shared folder. Re-running the same query resumes and only fetches what's
+Stages: pull, tag every listing (nothing is dropped), crawl every website once, review dates, lead-gen screen,
+agencies, merge and apply criteria as flags, score, workbook, publish to the shared folder. Every row the pull paid for
+is kept in `all.csv` with `filtered_out_by` saying which criteria hide it; `prospects.csv` is the rows with none.
+Review dates are only bought for rows that something says sell the trade and that pass `min_rating`. Re-running the same query resumes and only fetches what's
 missing, at no extra cost. If it stops at the budget (`"status": "stopped_at_budget"`), report how much was spent
 and how much more the next stage needs, and ask before raising the budget.
+
+Website check, one result per business: Strong (trade page, trade in the title/heading, or 3+ mentions), Light
+(1-2 mentions), Wrong sense only (e.g. only "pool deck"), No mention on homepage, or Couldn't check (blocked / site
+down / broken link / no website). A failed deep link is retried at the homepage, and slow or flaky sites get a second,
+slower pass. "Sells the trade" = the trade category, the trade word on the Google profile (name, description, or its
+Google services), or a Strong/Light website. Other trades (pool, concrete, painting) are kept and decided by this.
+`service_area` criterion: "only" or "exclude" service-area businesses (no street address on the profile).
 
 ## 5. Report
 
@@ -92,6 +101,11 @@ tier counts; lead-gen removed or check-by-hand; agencies found; spend. Point to 
 - **Tier 3:** the trade is already primary.
 - The score adds growth gaps (no ads, no analytics, no/slow/insecure site, DIY builder, outdated, no social) and
   fit (review count, rating, reachable).
+
+Web app: `python3 -m prospect_hunter.app_export ~/builds/prospecthunter/public <run> [<run> ...]` exports runs for the
+password-protected Prospect Hunter app (filters as views, a funnel of what each filter removes, saved lists), then
+`~/SecondBrain/.claude/scripts/deploy-project prospecthunter --yes`. Every exported run must stay in the list
+(the export rewrites `data/runs.json`).
 
 Lead-gen screen: a listing is removed when its own evidence reaches 4 points, and marked "check by hand" at 2–3.
 With `registry_check`, the business registry decides the check-by-hand listings: no entity registered under the

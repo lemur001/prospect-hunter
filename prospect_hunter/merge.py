@@ -2,7 +2,11 @@
 run's criteria. Returns (all_rows, prospect_rows, cut_counts). Nothing here is a fixed cutoff: every filter
 comes from the run's criteria and is skipped when the criterion is unset."""
 import datetime as dt
+import re
 from collections import Counter
+from urllib.parse import urlparse
+
+from .niche import term_hits
 
 from .util import host
 
@@ -27,6 +31,52 @@ def review_recency(x):
                 else "Active (review in last 90 days)" if days <= 90 else "Some activity (last review 3-12 months ago)")
     return {"last_review_date": max(stamps).strftime("%Y-%m-%d"), "days_since_last_review": days,
             "reviews_last_12_months": f"{last12}+" if last12 == len(stamps) == 10 else last12, "review_activity": activity}
+
+
+BLOCKED = {"403", "429", "401"}
+BROKEN = {"400", "404", "410", "405", "406", "409"}
+LEVELS = ["Strong (trade page, title or 3+ mentions)", "Light (1-2 mentions)", "Wrong sense only",
+          "No mention on homepage", "Couldn't check: blocked", "Couldn't check: site down",
+          "Couldn't check: broken link", "No website"]
+
+
+def valid_trade_page(c, prof):
+    """The crawl's trade page, re-checked with the false contexts (an older crawl matched '/deck-cleaning')."""
+    u = (c or {}).get("trade_page") or ""
+    if not u or not prof:
+        return u
+    words = re.sub(r"[-_/.?=&]+", " ", urlparse(u).path).strip()
+    return u if term_hits(prof, words) or not re.search(prof["term_regex"], words, re.I) else ""
+
+
+def website_level(r, c, prof=None):
+    """One of LEVELS, from the homepage crawl."""
+    if not r["website"]:
+        return LEVELS[7]
+    if not c:
+        return LEVELS[5]
+    err = c.get("error")
+    if err:
+        if err in BLOCKED or c.get("cf_challenge"):
+            return LEVELS[4]
+        if err in BROKEN:
+            return LEVELS[6]
+        return LEVELS[5]
+    m = int(c.get("trade_mentions") or 0)
+    if valid_trade_page(c, prof) or c.get("trade_in_title") or c.get("trade_in_h1") or m >= 3:
+        return LEVELS[0]
+    if m:
+        return LEVELS[1]
+    if int(c.get("trade_mentions_raw") or 0):
+        return LEVELS[2]
+    return LEVELS[3]
+
+
+def trade_evidence(r):
+    """Does anything say this business sells the trade? Category, profile text, Google services or the website."""
+    return (r["_status"] in ("primary", "secondary")
+            or r["trade_found_in"] in ("name", "description", "Google services")
+            or r["website_level"] in (LEVELS[0], LEVELS[1]))
 
 
 def enrich(rows, crawl, reviews, decisions, agency_map, prof):
@@ -63,8 +113,9 @@ def enrich(rows, crawl, reviews, decisions, agency_map, prof):
             "website_fetch_error": c.get("error") or "",
             "homepage_seconds": c.get("homepage_seconds", "") if ok else "",
             "https": ("yes" if c.get("https") else "no") if ok else "", "homepage_kb": c.get("homepage_kb", ""),
+            "website_level": website_level(r, c, prof),
             "trade_mentions_on_site": c.get("trade_mentions", "") if ok else "",
-            "trade_page_url": c.get("trade_page", "") if ok else "", "trade_in_title": yn("trade_in_title"),
+            "trade_page_url": valid_trade_page(c, prof) if ok else "", "trade_in_title": yn("trade_in_title"),
             "google_ads_tag": yn("google_ads_tag"), "google_analytics": yn("google_analytics"),
             "meta_pixel": yn("meta_pixel"), "facebook_link": yn("facebook_link"), "instagram_link": yn("instagram_link"),
             "site_builder": c.get("builder", "") if ok else "", "copyright_year": c.get("copyright_year", "") if ok else "",
@@ -77,6 +128,7 @@ def enrich(rows, crawl, reviews, decisions, agency_map, prof):
             "franchise_flag": "yes" if (len(dom_names.get(host(r["website"]), ())) >= 3
                                         or any(f in (r["name"] or "").lower() for f in franchise_names)) else "",
         })
+        r["trade_evidence"] = "yes" if trade_evidence(r) else "no"
     return rows
 
 
@@ -86,24 +138,33 @@ def passes_rating(r, criteria):
 
 
 def apply(rows, criteria):
-    """The working list. Each cut is applied only when its criterion is set."""
+    """The prospect list. Nothing is deleted: every row gets `filtered_out_by` (empty = on the list), and each cut is
+    applied only when its criterion is set. Rows with no trade evidence and name-rule exclusions are always cut."""
     cuts, keep = Counter(), []
+    days = criteria.get("max_days_since_last_review")
     for r in rows:
+        why = []
+        if r.get("trade_evidence") == "no":
+            why.append("no sign they sell the trade")
+        if r.get("excluded_by_name_rule") == "yes":
+            why.append("excluded by the trade's name rule")
         if not passes_rating(r, criteria):
-            cuts[f"rating under {criteria['min_rating']}"] += 1
-            continue
-        days = criteria.get("max_days_since_last_review")
+            why.append(f"rating under {criteria['min_rating']}")
         if days is not None and r["days_since_last_review"] != "" and int(r["days_since_last_review"]) > int(days):
-            cuts[f"no review in {days} days"] += 1
-            continue
+            why.append(f"no review in {days} days")
         if criteria.get("exclude_lead_gen") and r["lead_gen_flag"] == "Lead-gen (removed)":
-            cuts["lead-gen listing"] += 1
-            continue
+            why.append("lead-gen listing")
         if criteria.get("exclude_franchises") and r["franchise_flag"] == "yes":
-            cuts["franchise location"] += 1
-            continue
+            why.append("franchise location")
         if criteria.get("include_primary_category") is False and r["_status"] == "primary":
-            cuts["trade already primary category"] += 1
-            continue
-        keep.append(r)
+            why.append("trade already primary category")
+        if criteria.get("service_area") == "only" and r.get("service_area") != "yes":
+            why.append("not a service-area business")
+        if criteria.get("service_area") == "exclude" and r.get("service_area") == "yes":
+            why.append("service-area business")
+        r["filtered_out_by"] = "; ".join(why)
+        if why:
+            cuts[why[0]] += 1
+        else:
+            keep.append(r)
     return keep, cuts
