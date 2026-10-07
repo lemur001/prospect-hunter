@@ -134,7 +134,10 @@ def worker():
             if c["status"] == "done":
                 c.update(stage="Done", stage_n=STAGES)
             elif c["status"] == "stopped_at_budget":
-                c["error"] = f"Stopped at the budget during {res.get('stage')}: {res.get('detail')}"
+                e = c.get("estimate") or {}
+                c["status"] = "paused"
+                c["error"] = (f"Paused: needs your OK. Spent ${spent(cid):.2f}; the estimate was ${e.get('low', 0):.2f}–"
+                              f"${e.get('high', 0):.2f}. Continue allows up to ${c['params']['budget_usd'] + 0.5 * e.get('high', 0):.2f}.")
             c["result"] = {k: res.get(k) for k in ("pulled", "in_trade", "with_agency", "lead_gen",
                                                     "agencies_found", "spent_usd") if k in res}
         except Cancelled:
@@ -215,9 +218,9 @@ def params_from(body):
         if not 0 < loc["miles"] <= 500:
             raise ValueError("radius must be between 1 and 500 miles")
     crit = {k: v for k, v in (body.get("criteria") or {}).items() if k in run_mod.CRITERIA_KEYS}
+    crit.pop("service_area", None)   # a results filter, not a search setting
+    crit["exclude_lead_gen"] = False   # lead gen is tagged, never left out at search time
     params = {"location": loc, "criteria": crit}
-    if body.get("preset"):
-        params["preset"] = body["preset"]
     if body.get("max_pages"):
         params["max_pages"] = int(body["max_pages"])
     return params
@@ -229,11 +232,7 @@ def do_estimate(body):
     crit = run_mod.resolve_criteria(params)
     loc = location.resolve(params["location"])
     return {**estimate.estimate(prof, loc, crit), "location_label": loc["label"], "criteria": crit,
-            "trade": prof["label"], "keywords": prof.get("keywords") or [prof.get("trade_noun")], "cap_usd": cap()}
-
-
-def cap():
-    return float(config().get("max_run_budget_usd", 25))
+            "trade": prof["label"], "keywords": prof.get("keywords") or [prof.get("trade_noun")]}
 
 
 def create_campaign(body):
@@ -242,19 +241,18 @@ def create_campaign(body):
     seed = body.get("rerun_from")
     if seed:
         return rerun(seed, body)
-    budget = float(body.get("budget_usd") or 0)
-    if budget <= 0:
-        raise ValueError("set a budget")
-    if budget > cap():
-        raise ValueError(f"budget is over the ${cap():.2f} per-run cap (max_run_budget_usd in config.json)")
     prof = trade_profile(body.get("trade") or {}, save=True)
     params = params_from(body)
     crit = run_mod.resolve_criteria(params)
     loc = location.resolve(params["location"])
+    # The estimate is recomputed here, not taken from the browser. Spending pauses at 50% over its high end.
+    est = estimate.estimate(prof, loc, crit)
+    budget = est["pause_at"]
     cid = slug(f"{prof['slug']}-{loc['label']}-{datetime.now():%Y%m%d-%H%M%S}")
     os.makedirs(cdir(cid), exist_ok=True)
     c = {"id": cid, "title": f"{prof['label']} · {loc['label']}", "trade": prof["label"], "trade_noun": prof.get("trade_noun"),
-         "location_label": loc["label"], "criteria": crit, "budget_usd": budget, "estimate": body.get("estimate"),
+         "location_label": loc["label"], "criteria": crit, "budget_usd": budget,
+         "estimate": {k: est[k] for k in ("usd", "low", "high", "rows", "pause_at")},
          "params": {**params, "niche": prof["slug"], "budget_usd": budget}, "status": "queued", "stage": "Waiting to start",
          "stage_n": 0, "created": datetime.now().isoformat(timespec="seconds")}
     save_campaign(c)
@@ -280,9 +278,15 @@ def rerun(seed, body=None):
 
 
 def resume(cid):
+    """Continue a stopped, failed, interrupted or paused search. Nothing already paid for is paid again. For a paused
+    one, this click is the OK to spend up to another half of the high estimate."""
     c = get_campaign(cid)
-    if not c or c.get("imported") or c["status"] not in ("stopped", "failed", "interrupted", "stopped_at_budget"):
-        raise ValueError("only a stopped, failed or interrupted campaign can be resumed")
+    if not c or c.get("imported") or c["status"] not in ("stopped", "failed", "interrupted", "stopped_at_budget", "paused"):
+        raise ValueError("only a stopped, failed, interrupted or paused search can be continued")
+    if c["status"] in ("paused", "stopped_at_budget"):
+        high = float((c.get("estimate") or {}).get("high") or c["params"].get("budget_usd") or 0)
+        c["params"]["budget_usd"] = round(float(c["params"].get("budget_usd") or 0) + max(0.10, 0.5 * high), 2)
+        c["budget_usd"] = c["params"]["budget_usd"]
     c.update(status="queued", stage="Waiting to start", error="")
     save_campaign(c)
     JOBS.put(cid)
@@ -298,6 +302,9 @@ def stop(cid):
         save_campaign(c)
     elif c["status"] == "running":
         STATE["cancel"].add(cid)
+    elif c["status"] in ("paused", "stopped_at_budget"):
+        c.update(status="stopped", error="Stopped by you. Continue picks up where it left off; nothing paid for is paid again.")
+        save_campaign(c)
     return c
 
 
@@ -392,7 +399,7 @@ class App(BaseHTTPRequestHandler):
             if path.lstrip("/") in STATIC:
                 return self.send_file(os.path.join(WEB, path.lstrip("/")), STATIC[path.lstrip("/")])
             if path == "/api/state":
-                return self.send(200, {"campaigns": list_campaigns(), "cap_usd": cap(), "running": STATE["running"]})
+                return self.send(200, {"campaigns": list_campaigns(), "running": STATE["running"]})
             if path == "/api/categories":
                 return self.send(200, categories())
             if path == "/api/trades":

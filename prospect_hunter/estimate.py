@@ -78,7 +78,10 @@ def estimate(prof, loc, criteria):
     rel_bc = sum(cats.get(c, 0) for c in prof.get("related_category_ids") or [])
     n_kw = len((prof.get("listing_text_likes") or [prof.get("listing_text_like")])[:3]) if prof.get("related_category_ids") else 0
     # extra keywords mostly find the same businesses again; count each extra one as a third more
-    rel_rows = k["k_related"] * rel_bc * share * rf * (1 + 0.33 * max(0, n_kw - 1))
+    # How often the keyword shows up in related categories' listings scales with how common the trade is: calibrated on
+    # deck builders, so a trade whose own category is twice as big is assumed to be mentioned about twice as often.
+    kw_factor = min(5.0, max(0.2, cats.get(prof.get("category_id"), 0) / max(1, cats.get("deck_builder", 54206))))
+    rel_rows = k["k_related"] * rel_bc * share * rf * kw_factor * (1 + 0.33 * max(0, n_kw - 1))
     per_req, per_row = listings.rates()
 
     queries = (1 if prof.get("category_id") else 0) + n_kw
@@ -91,23 +94,25 @@ def estimate(prof, loc, criteria):
     out = {"rows": round(rows), "rows_low": round(rows * 0.5), "rows_high": round(rows * 2), "queries": queries,
            "location_share": round(share, 5), "lines": []}
     lc = listing_cost(cat_rows, rel_rows if prof.get("related_category_ids") else 0)
-    lines = [{"stage": "Listings", "usd": lc, "low": lc * 0.5, "high": lc * 2,
-              "detail": f"about {rows:,.0f} businesses ({queries} queries; ${per_req} per request + ${per_row} per business)"}]
+    lines = [{"stage": "Business listings from Google", "usd": lc, "low": lc * 0.5, "high": lc * 2,
+              "detail": f"About {rows:,.0f} businesses. ${per_req} per search request ({queries} requests) plus ${per_row} per business found."}]
     if criteria.get("max_days_since_last_review") is not None:
         n = rows * k["in_trade"] * (k["pass_rating_4"] if criteria.get("min_rating") else 1)
         u = n * reviews_provider.rate()
-        lines.append({"stage": "Review dates", "usd": u, "low": u * 0.5, "high": u * 2,
-                      "detail": f"about {n:,.0f} businesses that sell the trade and pass the rating cut, "
-                                f"${reviews_provider.rate()} each"})
+        rated = f" rated {criteria['min_rating']:.1f}+" if criteria.get("min_rating") else ""
+        lines.append({"stage": "Date of each business's latest review", "usd": u, "low": u * 0.5, "high": u * 2,
+                      "detail": f"About {n:,.0f} businesses{rated} that do this work, ${reviews_provider.rate()} each. "
+                                "Same price whatever time window you pick."})
     if criteria.get("registry_check") in ("check", "flagged"):
         u = rows * k["registry_share"] * k["registry_usd_each"]
-        lines.append({"stage": "Business registry", "usd": u, "low": u * 0.5, "high": u * 3,
-                      "detail": "only for the few listings the lead-gen screen can't decide"})
-    lines.append({"stage": "Websites, lead-gen screen, agencies, scoring", "usd": 0, "low": 0, "high": 0, "detail": "free"})
+        lines.append({"stage": "State business records lookups", "usd": u, "low": u * 0.5, "high": u * 3,
+                      "detail": "Only for the few listings we can't tell are real businesses."})
+    lines.append({"stage": "Website checks, lead-gen check, agency detection", "usd": 0, "low": 0, "high": 0, "detail": "Free."})
     out["lines"] = [{**x, "usd": round(x["usd"], 2), "low": round(x["low"], 2), "high": round(x["high"], 2)} for x in lines]
     out["usd"] = round(sum(x["usd"] for x in lines), 2)
     out["low"] = round(sum(x["low"] for x in lines), 2)
     out["high"] = round(sum(x["high"] for x in lines), 2)
-    out["note"] = ("Rough range from Google's category sizes and where businesses are. The run stops before it "
-                   "would go over the budget you set.")
+    out["note"] = ("A rough range, based on how many businesses Google lists in these categories and where they are. "
+                   "If spending reaches 50% over the high end, the search pauses and asks you before spending more.")
+    out["pause_at"] = round(max(0.10, out["high"] * 1.5), 2)
     return out

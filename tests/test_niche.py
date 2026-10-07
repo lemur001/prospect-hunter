@@ -16,7 +16,9 @@ EXPECTED = {  # category id -> keywords that must be suggested (first one first)
     "pest_control_service": ["pest", "exterminator"], "auto_repair_shop": ["auto repair", "mechanic"],
     "medical_spa": ["med spa", "medspa"], "dentist": ["dentist", "dental"], "chiropractor": ["chiropractor"],
     "hvac_contractor": ["hvac"], "roofing_contractor": ["roofing", "roofer"], "electrician": ["electrician"],
-    "painter": ["painting", "painter"], "tree_service": ["tree"], "carpet_cleaning_service": ["carpet cleaning"],
+    "painter": ["painting", "painter"], "tree_service": ["tree"], "carpet_cleaning_service": ["carpet"],
+    "bathroom_remodeler": ["bathroom", "bath"], "kitchen_remodeler": ["kitchen"], "window_installation_service": ["window"],
+    "garage_door_repair_service": ["garage door"], "water_damage_restoration_service": ["water damage"],
     "orthodontist": ["orthodontist"], "veterinarian": ["veterinarian"], "accountant": ["accountant"],
     "deck_builder": ["deck"], "swimming_pool_contractor": ["pool"],
 }
@@ -37,6 +39,16 @@ class Keywords(unittest.TestCase):
                 for w in kw.split():
                     self.assertNotIn(w, STEMS, (cid, kw))
                     self.assertTrue(re.fullmatch(r"[a-z]+", w), (cid, kw))
+
+    def test_generic_heads_never_suggested(self):
+        """The kind-of-business word is never the keyword: remodeler, contractor, installer, builder, repair..."""
+        generic = {"remodeler", "contractor", "installer", "builder", "repair", "service", "company", "specialist", "cleaner",
+                   "installation", "cleaning", "restoration"}
+        cats = niche.listings.categories(os.path.join(niche.ROOT, "cache", "categories.json"))
+        for cid in [c["category_name"] for c in cats[:600]] + list(EXPECTED):
+            for kw in niche.suggest_roots(cid):
+                if len(cid.split("_")) > 1 and not niche.curated(cid) and not set(cid.split("_")) <= niche.DROP_TAIL:
+                    self.assertNotIn(kw, generic, cid)
 
     def test_generic_heads_stay_phrases(self):
         for cid, bad in [("real_estate_agent", "agent"), ("pest_control_service", "control"), ("house_cleaning_service", "house"),
@@ -62,6 +74,11 @@ class Keywords(unittest.TestCase):
         self.assertNotIn("dental_supply_store", rel)
         rel = {r["category_id"] for r in niche.suggest_related("hvac_contractor", niche.suggest_roots("hvac_contractor"))}
         self.assertNotIn("metal_heat_treating_service", rel)
+
+    def test_other_activities_not_prechecked(self):
+        rel = {r["category_id"]: r for r in niche.suggest_related("window_installation_service", ["window"])}
+        self.assertFalse(rel["window_cleaning_service"]["suggested"])
+        self.assertTrue(rel["general_contractor"]["suggested"])
 
     def test_saved_profiles_unchanged(self):
         """Hand-built profiles keep their own pattern; this change must not alter them."""

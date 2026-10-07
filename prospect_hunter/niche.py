@@ -125,6 +125,8 @@ KEYWORDS = {
     "gutter_cleaning_service": ["gutter"], "gutter_service": ["gutter"], "landscaper": ["landscaping", "landscaper"],
     "fence_contractor": ["fence", "fencing"], "concrete_contractor": ["concrete"], "deck_builder": ["deck"],
     "swimming_pool_contractor": ["pool"], "painter": ["painting", "painter"],
+    "bathroom_remodeler": ["bathroom", "bath"], "kitchen_remodeler": ["kitchen"], "window_installation_service": ["window"],
+    "garage_door_supplier": ["garage door"], "garage_door_repair_service": ["garage door"],
 }
 # Verticals, so a related category from another vertical isn't pre-checked (real_estate_attorney for a realtor search).
 VERTICALS = [("insurance", r"insurance"), ("legal", r"lawyer|attorney|law_firm|legal"),
@@ -132,12 +134,18 @@ VERTICALS = [("insurance", r"insurance"), ("legal", r"lawyer|attorney|law_firm|l
              ("medical", r"medical|clinic|doctor|physician|chiropract|spa")]
 NOT_A_CLIENT = re.compile(r"association|school|college|university|academy|lessons|training|supplier|supply|store|"
                           r"wholesaler|manufacturer|factory|government|museum|club|society|union|organization|"
-                          r"library|salon|_court|hall$|park$")
+                          r"library|salon|_court|hall$|park$|^public_|_public_|thermal|^foot_|^outdoor_bath|^super_public")
 # Trailing words that say nothing about the trade, and head words too generic to search on their own.
-DROP_TAIL = {"service", "services", "company", "shop", "center", "contractor", "contractors", "builder", "agency",
-             "firm", "provider", "studio", "office", "business", "specialist"}
-GENERIC_HEAD = {"agent", "agents", "control", "repair", "cleaning", "care", "installation", "maintenance", "removal",
-                "consultant", "designer", "service"}
+# Words that say what kind of business, not what trade: dropped so the distinctive word is left
+# ('bathroom_remodeler' -> bathroom, 'garage_door_repair_service' -> garage door, 'window_installation_service' -> window).
+DROP_TAIL = {"service", "services", "company", "shop", "center", "contractor", "contractors", "builder", "builders",
+             "agency", "firm", "provider", "studio", "office", "business", "specialist", "remodeler", "installer",
+             "installers", "installation", "repair", "cleaner", "cleaners", "cleaning", "supplier", "maintenance",
+             "restoration", "removal", "consultant", "designer", "care", "control", "agent", "agents", "technician"}
+GENERIC_HEAD = set()
+# Activities: a related category doing a different one isn't the same client (window cleaning for a window installer).
+ACTIVITY = {"cleaning", "cleaner", "cleaners", "tinting", "repair", "installation", "installer", "supply", "supplier",
+            "store", "rental", "inspection", "inspector", "removal", "restoration", "painting", "wholesaler"}
 GENERIC = DROP_TAIL | GENERIC_HEAD | {"and", "the", "of", "or"}
 DISPLAY_NAMES = {"handyman": "Handyman/Handywoman/Handyperson", "hvac_contractor": "HVAC contractor",
                  "moving_company": "Mover", "waterproofing_company": "Waterproofing service",
@@ -185,9 +193,8 @@ def suggest_roots(category_id):
         words.pop()
     if not words:
         return []
-    if words[-1] in GENERIC_HEAD and len(words) > 1:
-        return [" ".join(words[-2:])]
-    return [words[-1]]
+    # two distinctive words left ('garage door', 'water damage'): keep the phrase, one alone is too broad
+    return [" ".join(words[-2:])] if len(words) >= 2 else [words[-1]]
 
 
 def _word_pattern(root):
@@ -239,9 +246,13 @@ def suggest_related(category_id, roots, cats=None):
     out = sorted(out, key=lambda c: (not TRADEY.search(c), -counts[c]))[:20]
     general = [c for c in GENERAL_CONTRACTOR_IDS if c not in out and c != category_id] \
         if CONTRACTOR_HINT.search(category_id) and mine is None else []
-    return [{"category_id": c, "category_name": display_name(c), "businesses": counts.get(c, 0),
-             "suggested": c in general or (bool(TRADEY.search(c)) and vertical(c) in (None, mine))}
+    mine_acts = set(category_id.split("_")) & ACTIVITY
+    rows = [{"category_id": c, "category_name": display_name(c), "businesses": counts.get(c, 0),
+             "suggested": c in general or (bool(TRADEY.search(c)) and vertical(c) in (None, mine)
+                                           and not (set(c.split("_")) & ACTIVITY) - mine_acts)}
             for c in out + general]
+    # pre-checked first; a few unticked options after them
+    return [r for r in rows if r["suggested"]] + [r for r in rows if not r["suggested"]][:8]
 
 
 def from_category(category_id, roots, related_ids, label=None):
