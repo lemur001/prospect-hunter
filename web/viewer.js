@@ -72,7 +72,7 @@ window.PHViewer = (function () {
     { key: "analytics", label: "Google Analytics on site", get: r => r.analytics, order: ["Yes", "No", "Not checked"] },
     { key: "social", label: "Social links on site", get: r => r.social, order: ["Facebook + Instagram", "Facebook only", "Instagram only", "Neither", "Not checked"] },
     { key: "speed", label: "Homepage speed", get: r => bucket(r.speed, [1, 3], ["Under 1s", "1 to 3s", "Over 3s"], "Not measured"), order: ["Under 1s", "1 to 3s", "Over 3s", "Not measured"] },
-    { key: "https", label: "Secure (HTTPS)", get: r => r.https === "Yes" ? "Yes" : r.https === "No" ? "No (Not secure)" : "Not checked", order: ["Yes", "No (Not secure)", "Not checked"] },
+    { key: "https", label: "Secure (HTTPS)", get: r => r.https === "Yes" ? "Yes" : r.https === "No" ? "No" : "Not checked", order: ["Yes", "No", "Not checked"] },
     { key: "builder", label: "Site builder", get: r => r.builder || "Not detected / not checked", sortByCount: true },
   ];
   const F = FACETS.filter(f => f.key);
@@ -96,8 +96,8 @@ window.PHViewer = (function () {
   const COLUMNS = [
     { key: "name", label: "Business", sort: r => r.name.toLowerCase(), cls: "name-c" },
     { key: "agency", label: "Agency", sort: r => (r.has_agency === "Yes" ? r.agency : "~").toLowerCase(), cls: "hide-sm agency-c" },
-    { key: "weak", label: "Weak presence", sort: r => -r.weak, cls: "hide-sm weak-c" },
-    { key: "rating", label: "Rating", sort: r => -(r.rating || 0) * 100000 - r.reviews },
+    { key: "weak", label: "Weak presence", sort: r => -r.weak, desc: true, cls: "hide-sm weak-c" },
+    { key: "rating", label: "Rating", sort: r => -(r.rating || 0) * 100000 - r.reviews, desc: true },
     { key: "last", label: "Last review", sort: r => r.days === null ? 1e9 : r.days, cls: "hide-sm" },
     { key: "trade", label: "Website", sort: r => LEVELS.indexOf(r.web), cls: "hide-sm" },
     { key: "contact", label: "Contact", sort: r => (r.email ? 0 : 1), cls: "contact-c hide-sm" },
@@ -270,7 +270,9 @@ window.PHViewer = (function () {
     return `<span class="lvl ${cls}">${esc(short(w || "No website"))}</span>`;
   }
 
-  const ago = d => d < 31 ? `${d} days ago` : d < 365 ? `${Math.round(d / 30.4)} months ago` : `${(d / 365).toFixed(1).replace(/\.0$/, "")} years ago`;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"} ago`;
+  const ago = d => d < 1 ? "today" : d < 31 ? plural(d, "day") : d < 365 ? plural(Math.max(1, Math.round(d / 30.4)), "month")
+    : `${(d / 365).toFixed(1).replace(/\.0$/, "")} year${d < 548 ? "" : "s"} ago`;
 
   function cell(r, c) {
     switch (c.key) {
@@ -314,7 +316,7 @@ window.PHViewer = (function () {
     renderChips();
     renderQuick();
     renderSaved();
-    const head = COLUMNS.map(c => `<th class="${c.sort ? "sortable" : ""} ${c.cls || ""}" data-sort="${c.key}">${esc(c.label)} ${state.sort.replace(/^-/, "") === c.key ? `<span class="dir">${dir > 0 ? "▲" : "▼"}</span>` : ""}</th>`).join("");
+    const head = COLUMNS.map(c => `<th class="${c.sort ? "sortable" : ""} ${c.cls || ""}" data-sort="${c.key}">${esc(c.label)} ${state.sort.replace(/^-/, "") === c.key ? `<span class="dir">${(dir > 0) !== !!c.desc ? "▲" : "▼"}</span>` : ""}</th>`).join("");
     const body = rows.slice(0, state.limit).map((r, i) => `<tr data-i="${i}">${COLUMNS.map(c => `<td class="${c.cls || ""}">${cell(r, c)}</td>`).join("")}</tr>`).join("");
     $("#inspect").innerHTML = banner;
     $("#table").innerHTML = rows.length
