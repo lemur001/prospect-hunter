@@ -1,0 +1,246 @@
+National deck campaign: 2013 businesses with an agency, 1064 agencies
+
+== Agencies with 5+ clients ==
+ 182  Hibu  [hibu.com]  marketing platform found in site code
+  80  Thryv  [thryv.com]  marketing platform found in site code
+  50  Fence & Deck Marketers  [deckfencemarketers.com]  footer credit on their website
+  39  Deck Builder Marketers  [deckbuildermarketers.com]  likely: shares tracking/verification IDs with sites crediting Deck Builder Marketers (ga4:
+  39  ReachLocal / LocaliQ  [localiq.com]  marketing platform found in site code
+  32  ProPhone  [prophone.com]  32 of 32 sites link to prophone.com in the footer and they share tracking IDs (gtm:GTM-WV8
+  28  UENI  [ueni.com]  footer credit on their website
+  27  Townsquare Interactive  [townsquareinteractive.com]  marketing platform found in site code
+  22  handymanmarketingpros.com  [handymanmarketingpros.com]  footer credit on their website
+  19  Yodle / Web.com  [web.com]  marketing platform found in site code
+  18  Unidentified agency #1  [-]  shares tracking/verification IDs with other contractors' sites (bing_verify:4FF282FFFF94E4
+  12  Contracting Empire  [contractingempire.com]  footer credit on their website
+  12  halsteadmedia.com  [halsteadmedia.com]  footer credit on their website
+  12  Marketing 360  [marketing360.com]  footer credit on their website
+  12  revampcompanies.com  [revampcompanies.com]  8 of 8 sites link to revampcompanies.com in the footer and they share tracking IDs (ga4:G-
+  10  Scorpion  [scorpion.co]  marketing platform found in site code
+  10  Vivek  [seovivekrana.com]  footer credit on their website
+   9  clearimaging.com  [clearimaging.com]  footer credit on their website
+   9  Contractor Growth Network  [contractorgrowthnetwork.com]  footer credit on their website
+   9  Unidentified agency #3  [-]  shares tracking/verification IDs with other contractors' sites (ga4:G-09TX0SNZKC)
+   8  Clever Fox Online  [cleverfox.online]  footer credit on their website
+   8  dotcomglobalmedia.com  [dotcomglobalmedia.com]  footer credit on their website
+   8  NEXT Digital  [nextadagency.com]  footer credit on their website
+   7  Genesis Agency  [genesisagency.ai]  footer credit on their website
+   7  godev.net  [godev.net]  footer credit on their website
+   7  integritymarketing.biz  [integritymarketing.biz]  footer credit on their website
+   7  vicodemedia.com  [vicodemedia.com]  footer credit on their website
+   7  WebTek  [webtekcc.com]  footer credit on their website
+   6  Homefiniti  [oneilinteractive.com]  footer credit on their website
+   6  poweredbytriton.com  [poweredbytriton.com]  footer credit on their website
+   6  RYNO Strategic Solutions  [rynoss.com]  footer credit on their website
+   6  Stellaractive  [stellaractive.com]  footer credit on their website
+   6  Unidentified agency #4  [-]  shares tracking/verification IDs with other contractors' sites (gtm:GTM-PWH39WF)
+   5  cybernauticdesign.com  [cybernauticdesign.com]  footer credit on their website
+   5  Excelify  [excelify.com]  footer credit on their website
+   5  LifeX Marketing  [lifexmarketing.com]  footer credit on their website
+   5  Painter Marketing Pros  [paintermarketingpros.com]  footer credit on their website
+   5  Unidentified agency #2  [-]  shares tracking/verification IDs with other contractors' sites (ga4:G-183KX7JDET)
+   5  Unidentified agency #5  [-]  shares tracking/verification IDs with other contractors' sites (bing_verify:4FF8E8055197E3
+   5  Unidentified agency #7  [-]  shares tracking/verification IDs with other contractors' sites (bing_verify:B87C982CC4DED4
+   5  Unidentified agency #8  [-]  shares tracking/verification IDs with other contractors' sites (google_verify:IHVO5ZUBU_8W
+   5  valpowebdesign.com  [valpowebdesign.com]  footer credit on their website
+
+== Name-only credits that count (no agency website) ==
+   2  Exploit Leads
+   2  Invision Marketing
+   2  Killeen Media
+   1  7th Circle Designs
+   1  Alcateia Marketing & Design Agency
+   1  All Saints Media
+   1  Axim Solutions
+   1  Bam Seo
+   1  Behind Your Design
+   1  Beth Worthy Web Design
+   1  Big Social Marketing.com
+   1  Bloom & Build Studio
+   1  Bonanza Digital Growth
+   1  Brandon Segal / Digital7agency.com
+   1  BURK Digital
+   1  Click ImpactSEO
+   1  Clifton Creative Web
+   1  Core6 Marketing
+   1  Creative Brains UAE
+   1  Cuppa SEO
+   1  DAR Web Consulting
+   1  Dave's Graphic Design
+   1  Design dev
+   1  Digital Aspect Marketing
+   1  Dynamic Design Guys
+   1  Eclick Softwares & Solutions Pvt
+   1  EDM Tech Solutions
+   1  Efferent Media
+   1  Em K Marketing
+   1  eNet Web Services
+   1  Exceledor Web Innovations
+   1  Firefly Design Studio
+   1  First Crown Marketing
+   1  First Day Social
+   1  Growth Marketing Media
+   1  Hayford Marketing
+   1  Hexx Design
+   1  Hire SEO Expert
+   1  HN Media
+   1  Huddle Marketing
+   1  ILR Designs
+   1  Imperatrix Designs
+   1  Insight Marketing
+   1  iSearch By City
+   1  Kate Creative Media
+   1  Kevin Brown Design
+   1  Killeen Media Marketing
+   1  King Contractor Agency
+   1  Latino Digital
+   1  Lifted Websites
+   1  Lion Star Design Firm
+   1  Major site Design
+   1  Manticore Marketing
+   1  Marketing Beaver
+   1  Media Success
+   1  MWC Advertising
+   1  NetSource Technologies
+   1  Nightfall Web Design
+   1  Northland Marketing
+   1  NWA Website Design.com
+   1  One Nine Design
+   1  Overtop Media Digital Marketing
+   1  Padula Media
+   1  Paraclete Design
+   1  Phaser Marketing
+   1  PK Spear Design
+   1  QA Digital Ads
+   1  Raptor Digital Marketing
+   1  RedX Web Design
+   1  RF Media
+   1  Rogue Wave Marketing
+   1  Saltech Systems
+   1  Script Marketing
+   1  Search Engine Surgeon
+   1  Set Apart Marketing
+   1  Smart Design Studio
+   1  Smart Digital
+   1  Sparrow Websites
+   1  SWAT Marketing Solutions
+   1  Symmetric Marketing
+   1  Tech Expressers
+   1  Think Marketing
+   1  thrive x digital Marketing
+   1  Vexon Creative
+   1  Vibe Local Marketing
+   1  Voyage Media Works
+   1  VujaDay Creative Digital Agency
+   1  We Market MA
+   1  WebCreationUS Web Designers
+   1  webware.ai 
+   1  Zarp Studio
+   1  Zooma Design
+
+== Name-only credits excluded as low confidence ==
+   4  WebPerfex
+   3  Care
+   3  Ignite Local
+   3  Stock Solutions
+   2  Grow with BBB
+   2  Hand
+   2  North & Nova
+   2  out Compromise
+   2  Pride
+   2  Scroll to Top
+   2  Services
+   2  ZDigital
+   1  216 Marketing
+   1  3thought
+   1  @studioc
+   1  Admin1
+   1  Aléssio Castro
+   1  Announcement
+   1  Anomaly
+   1  AppWT
+   1  Array
+   1  BirdEye
+   1  Boost
+   1  BRANDco
+   1  Brent Plooster
+   1  Brothers
+   1  Care And Priced With Clarity
+   1  ContractorWorx
+   1  Country Junction
+   1  Cyber Graphics
+   1  Debutify
+   1  Deck Builder Louisville
+   1  Dellitech
+   1  Dillinger Consulting
+   1  Dreamhost
+   1  DruMediaArts
+   1  Emmanuel
+   1  Exclusive Business Support
+   1  Fblinking
+   1  Floating Ax
+   1  Front and Center
+   1  Gallery
+   1  Go Zoek
+   1  Grandir Solution
+   1  Grateful Hands
+   1  GTdesign
+   1  H2 Creationz
+   1  Hello!
+   1  HTML Codex
+   1  HubSnacks
+   1  Ideal Positions
+   1  Integrity And Precision
+   1  Intention
+   1  IoTemy Labs
+   1  iTrack
+   1  JParker Enterprises
+   1  Kolbeco
+   1  Kristina
+   1  Kyle Huitt
+   1  Landerkings Custom Woodworking
+   1  LeeAna Benson
+   1  Local Steps Higher
+   1  Local Woodworkers/cabinet Builders
+   1  Lone
+   1  Made Modern
+   1  Madpanda3d
+   1  Markstermind
+   1  Marvin Solis
+   1  miOS Cloud
+   1  Montarev
+   1  Naked Truth
+   1  Navega Ya
+   1  Number One Fence
+   1  NW eSource
+   1  Olive Group
+   1  Out Prefabricated Sections
+   1  Out Prior Written Approval
+   1  Phineas
+   1  Phone Daddies IT
+   1  Portfolio
+   1  Priva
+   1  Purpose
+   1  Quality And Durability In Mind
+   1  Quality Craftmanship
+   1  Quinnell Construction Management
+   1  Quote
+   1  Raines Management Group
+   1  Site123
+   1  SixteenPenny
+   1  SmartHubb
+   1  SovoWeb
+   1  TagArtCo
+   1  Topline Pro
+   1  Travis Hoglund
+   1  United Them
+   1  Valor
+   1  Vision
+   1  Volentek
+   1  w3 Nerds
+   1  WebJIVE
+   1  WebKitty
+   1  Wizerunek w Sieci
+   1  WSI Internet Partners
+   1  Wurvio
+   1  Yes That

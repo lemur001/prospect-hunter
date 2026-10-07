@@ -272,7 +272,7 @@ window.PHViewer = (function () {
 
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"} ago`;
   const ago = d => d < 1 ? "today" : d < 31 ? plural(d, "day") : d < 365 ? plural(Math.max(1, Math.round(d / 30.4)), "month")
-    : `${(d / 365).toFixed(1).replace(/\.0$/, "")} year${d < 548 ? "" : "s"} ago`;
+    : (y => `${y} year${y === "1" ? "" : "s"} ago`)((d / 365).toFixed(1).replace(/\.0$/, ""));
 
   function cell(r, c) {
     switch (c.key) {
