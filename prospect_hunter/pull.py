@@ -1,8 +1,7 @@
 """Stage 1 (paid): pull listings for the trade and location from the business-listings provider.
 
-Three queries, like the deck project: businesses whose primary category is the trade; businesses in related
-categories that name the trade in their listing; and (via the category filter) businesses with the trade as
-a secondary category. Pages are cached under runs/<run>/raw/, so a re-run never pays twice.
+Two queries: everyone with the trade's category (primary or secondary), and businesses in related categories that
+name the trade in their listing. Pages are cached under runs/<run>/raw/, so a re-run never pays twice.
 """
 import glob
 import hashlib
@@ -26,11 +25,12 @@ def jobs(prof, loc, criteria):
     base = location.filters(loc) + ["and", ["rating.votes_count", ">=", int(criteria.get("min_reviews") or 0)]]
     like = prof.get("listing_text_like")
     out = []
-    if prof.get("primary_category"):
-        out.append(("primary", {"filters": [["category", "=", prof["primary_category"]], "and"] + base}))
     if prof.get("category_id"):
-        out.append(("category", {"categories": [prof["category_id"]],
-                                 "filters": [["category", "<>", prof.get("primary_category", "")], "and"] + base}))
+        # one query for everyone with the trade's category, primary or secondary (matching by id, not by display
+        # name, which differs for some categories, e.g. handyman -> "Handyman/Handywoman/Handyperson")
+        out.append(("category", {"categories": [prof["category_id"]], "filters": base}))
+    elif prof.get("primary_category"):
+        out.append(("primary", {"filters": [["category", "=", prof["primary_category"]], "and"] + base}))
     if like and prof.get("related_category_ids"):
         out.append(("related", {"categories": prof["related_category_ids"],
                                 "filters": [[["title", "ilike", f"%{like}%"], "or", ["description", "ilike", f"%{like}%"]],

@@ -48,7 +48,7 @@ ignore (for decks: "roof deck", "deck staining"). Profiles are data, not code.
 ## 3. Estimate, then get approval
 
 Run with `"dry_run": true` first. It spends nothing and returns the plan and the cost structure:
-- listings: per request plus per row, 1,000 rows a page, 3 queries per run. Radius searches are usually 1 page
+- listings: per request plus per row, 1,000 rows a page, 2 queries per run. Radius searches are usually 1 page
   per query; a state or nationwide trade can be many pages.
 - review dates: per business, only when `max_days_since_last_review` is set, and only for listings that pass
   `min_rating`.

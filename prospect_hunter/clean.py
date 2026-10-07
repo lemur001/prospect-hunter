@@ -44,8 +44,9 @@ def run(items, prof):
     names_re = re.compile(prof["exclude_names_regex"], re.I) if prof.get("exclude_names_regex") else None
     tags, rows = Counter(), []
     for i in items.values():
-        primary = i.get("category") == prof["primary_category"]
-        secondary = not primary and prof.get("category_id") in (i.get("category_ids") or [])
+        ids = i.get("category_ids") or []
+        primary = i.get("category") == prof["primary_category"] or (bool(ids) and ids[0] == prof.get("category_id"))
+        secondary = not primary and prof.get("category_id") in ids
         fit = "primary" if primary else "secondary" if secondary else \
             "related" if i.get("category") in related else "other"
         in_name = niche.term_hits(prof, i.get("title"))

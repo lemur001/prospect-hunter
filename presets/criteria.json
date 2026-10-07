@@ -1,7 +1,7 @@
 {
  "_note": "Named criteria presets. A run passes its own criteria; a preset is just a shortcut the skill can offer.",
  "growth-default": {
-  "description": "The deck-project rules: 10+ reviews, 4.0+ stars, a review in the last 2 years, lead-gen removed. Registry lookup decides the check-by-hand lead-gen listings.",
+  "description": "10+ reviews, 4.0+ stars, a review in the last 2 years, lead-gen left out; the business registry decides undecided lead-gen listings",
   "min_reviews": 10,
   "min_rating": 4.0,
   "max_days_since_last_review": 730,
@@ -11,7 +11,7 @@
   "registry_check": "check"
  },
  "wide-net": {
-  "description": "Everyone in the trade with 5+ reviews, no rating or recency cutoff, lead-gen removed.",
+  "description": "5+ reviews, no rating or recency cut, lead-gen left out",
   "min_reviews": 5,
   "min_rating": null,
   "max_days_since_last_review": null,

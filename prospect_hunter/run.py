@@ -108,6 +108,10 @@ def run(params, log=print):
     os.makedirs(run_dir, exist_ok=True)
     dump(os.path.join(run_dir, "niche.json"), prof)
     dump(os.path.join(run_dir, "params.json"), {**params, "criteria_resolved": criteria, "location_resolved": loc})
+    cap = float(config().get("max_run_budget_usd", 25))
+    if float(params.get("budget_usd") or 0) > cap:
+        raise ValueError(f"budget ${float(params['budget_usd']):.2f} is over the per-run cap of ${cap:.2f} "
+                         "(max_run_budget_usd in config.json)")
     budget = Budget(run_dir, 0 if dry else params.get("budget_usd", 0))
     cached_pages = sorted(glob.glob(os.path.join(run_dir, "raw", "*.json")))
     per_req, per_row = listings.rates()

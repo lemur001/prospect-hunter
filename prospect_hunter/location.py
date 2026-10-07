@@ -30,8 +30,19 @@ def haversine_mi(lat1, lon1, lat2, lon2):
     return 2 * 3958.8 * math.asin(math.sqrt(a))
 
 
+_GEO = {}
+
+
 def geocode(place):
-    """OpenStreetMap Nominatim (free; usage policy: <= 1 request/second, identify the app)."""
+    """OpenStreetMap Nominatim (free; usage policy: <= 1 request/second, identify the app). Cached per process."""
+    key = " ".join((place or "").lower().split())
+    if key in _GEO:
+        return _GEO[key]
+    _GEO[key] = _geocode(place)
+    return _GEO[key]
+
+
+def _geocode(place):
     wait = 1.1 - (time.time() - _last[0])
     if wait > 0:
         time.sleep(wait)
