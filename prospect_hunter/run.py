@@ -248,20 +248,23 @@ def run(params, log=print):
                                 "unsupported": "no registry for state"}.get(x.get("result"), "")
         r["registry_entity"] = (x.get("match") or {}).get("entityName", "")
     keep, cuts = merge.apply(rows, criteria)
-    scoring.annotate(rows, prof, count_rows=rows)  # every row gets a tier and score; agency counts cover the campaign
+    scoring.annotate(rows, prof, count_rows=rows)  # agency type and client counts (whole search)
     scoring.weak_presence(rows)
-    keep.sort(key=lambda r: (r["priority_tier"], -r["priority_score"], -r["_f"]["reviews"]))
-    fields = [k for k in rows[0].keys() if not k.startswith("_")] if rows else []
+    for r in rows:  # facts only in the outputs: no ranking of ours
+        for k in ("priority_tier", "priority_score", "why_them"):
+            r.pop(k, None)
+    rows.sort(key=lambda r: (-r["weak_score"], -int(r.get("reviews") or 0)))
+    hidden = {"agency_type", "filtered_out_by"}  # internal: site-builder detection and the run's own criteria
+    fields = [k for k in rows[0].keys() if not k.startswith("_") and k not in hidden] if rows else []
     _write_csv(os.path.join(run_dir, "all.csv"), rows, fields)
-    pfields = ["priority_tier", "priority_score", "why_them"] + [f for f in fields if f not in (
-        "priority_tier", "priority_score", "why_them", "agency_type", "agency_trade_clients_on_list")] + [
-        "agency_type", "agency_trade_clients_on_list"]
-    _write_csv(os.path.join(run_dir, "prospects.csv"), keep, pfields)
-    dump(os.path.join(run_dir, "prospects.json"), keep)
+    for stale in ("prospects.csv", "prospects.json", "prospects.xlsx"):
+        try:
+            os.remove(os.path.join(run_dir, stale))
+        except FileNotFoundError:
+            pass
     dump(os.path.join(run_dir, "all_rows.json"), [{k: v for k, v in r.items() if k != "_f"} for r in rows])
     summary = {**base, "status": "done", "generated": dt.date.today().isoformat(), "location_label": loc["label"],
-               "pulled": len(items), "in_trade": sum(1 for r in rows if r.get("trade_evidence") == "yes"), "prospects": len(keep), "cuts": dict(cuts),
-               "tiers": {str(t): sum(1 for r in keep if r["priority_tier"] == t) for t in (1, 2, 3)},
+               "pulled": len(items), "in_trade": sum(1 for r in rows if r.get("trade_evidence") == "yes"),
                "lead_gen": {"removed": sum(1 for d in decisions.values() if d["decision"] == "remove"),
                             "check_by_hand": sum(1 for d in decisions.values() if d["decision"] == "check"),
                             "clusters": len(cls)},
@@ -273,7 +276,7 @@ def run(params, log=print):
     # 8. workbook + publish
     log("8/8 workbook")
     _uv("prospect_hunter.workbook", run_dir, log, ["openpyxl"])
-    shared = publish(run_dir, ["prospects.xlsx", "prospects.csv", "all.csv", "summary.json", "leadgen_clusters.json"])
+    shared = publish(run_dir, ["businesses.xlsx", "all.csv", "summary.json", "leadgen_clusters.json"])
     summary["shared_dir"] = shared
     dump(os.path.join(run_dir, "summary.json"), summary)
     return summary

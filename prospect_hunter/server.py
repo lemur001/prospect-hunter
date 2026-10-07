@@ -28,8 +28,8 @@ from .util import ROOT, config, dump, load, slug
 WEB = os.path.join(ROOT, "web")
 RUNS = os.path.join(ROOT, "runs")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,120}$")
-FILES = {"prospects.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-         "prospects.csv": "text/csv; charset=utf-8", "all.csv": "text/csv; charset=utf-8"}
+FILES = {"businesses.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+         "all.csv": "text/csv; charset=utf-8"}
 STATIC = {"index.html": "text/html; charset=utf-8", "app.js": "application/javascript; charset=utf-8",
           "viewer.js": "application/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8"}
 STAGES = 8

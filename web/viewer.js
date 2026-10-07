@@ -49,8 +49,8 @@ window.PHViewer = (function () {
     { key: "r12", label: "Reviews in the last 12 months", help: () => "Counted from the 10 newest reviews, so 10+ means at least 10.",
       get: r => r.r12 === null ? "Not checked" : r.r12 >= 10 ? "10+" : r.r12 >= 5 ? "5 to 9" : r.r12 >= 2 ? "2 to 4" : r.r12 === 1 ? "1" : "0",
       order: ["10+", "5 to 9", "2 to 4", "1", "0", "Not checked"] },
-    { key: "lg", label: "Lead-gen screen", open: true, help: () => "Pick only \"Lead-gen (removed)\" to see the lead-gen listings themselves.",
-      get: r => r.lg, order: ["Not flagged", "Check by hand", "Lead-gen (removed)"] },
+    { key: "lg", label: "Lead-gen screen", open: true, help: () => "Lead gen = listings the lead-gen screen flagged. Check by hand = some signs, not enough to say.",
+      get: r => r.lg, order: ["Not flagged", "Check by hand", "Lead gen"] },
     { key: "sab", label: "Service area", help: () => "Service-area businesses hide their street address on Google.", get: r => short(r.sab), order: ["Storefront", "Service-area"] },
     { key: "franchise", label: "Franchise location", get: r => r.franchise, order: ["No", "Yes"] },
     { key: "state", label: "State", get: r => r.state || "Unknown", searchable: true, alpha: true },
@@ -60,13 +60,10 @@ window.PHViewer = (function () {
       : r.email_src.includes("personal") ? "Personal (Gmail etc.)" : r.email ? "Other domain (check)" : "No email",
       order: ["Own domain", "Personal (Gmail etc.)", "Other domain (check)", "No email"] },
     { key: "phone", label: "Phone", get: r => r.phone ? "Has phone" : "No phone", order: ["Has phone", "No phone"] },
-    { key: "tier", label: "Priority tier", help: () => `1 = the website sells it but it isn't their primary Google category. 2 = other businesses without it as primary. 3 = already primary.`,
-      get: r => "Tier " + r.tier, order: ["Tier 1", "Tier 2", "Tier 3"] },
     { key: "has_agency", label: "Agency found", help: () => "From a footer credit, an agency platform's code, or tracking IDs shared with the agency's other clients.",
       get: r => r.has_agency, order: ["Yes", "No"] },
     { key: "weak", label: "Weak presence score", help: () => "Points for a weak website (down, no HTTPS, slow, no analytics, no ad tracking, old footer, thin trade content, DIY builder) and a weak Google profile (few reviews for this campaign, under 4.3 stars, no review in a year, under 10 photos, no description, no hours, trade not primary, unclaimed).",
       get: r => r.weak >= 8 ? "8+" : String(r.weak), order: ["8+", "7", "6", "5", "4", "3", "2", "1", "0"] },
-    { key: "agency_type", label: "Agency type", get: r => r.agency_type, sortByCount: true },
     { key: "agency_size", label: "Agency's clients in this campaign", get: r => !r.agency ? "No agency identified" : r.agency_clients <= 2 ? "1 to 2" : r.agency_clients <= 9 ? "3 to 9" : "10+",
       order: ["1 to 2", "3 to 9", "10+", "No agency identified"] },
     { key: "agency", label: "Agency", get: r => r.agency || "(none identified)", searchable: true, sortByCount: true },
@@ -81,7 +78,7 @@ window.PHViewer = (function () {
   const F = FACETS.filter(f => f.key);
 
   // Quick filters: toggle chips that write ordinary facet filters, so the funnel and saved lists see them.
-  const LG_REAL = ["Not flagged"], LG_ONLY = ["Lead-gen (removed)"];
+  const LG_REAL = ["Not flagged"], LG_ONLY = ["Lead gen"];
   const weakOpts = min => F.find(f => f.key === "weak").order.filter(o => parseInt(o, 10) >= min);
   const same = (a, b) => !!a && a.length === b.length && b.every(x => a.includes(x));
   const CHIPS = [
@@ -97,7 +94,6 @@ window.PHViewer = (function () {
   ];
 
   const COLUMNS = [
-    { key: "tier", label: "Tier", sort: r => r.tier * 1000 - r.score },
     { key: "name", label: "Business", sort: r => r.name.toLowerCase(), cls: "name-c" },
     { key: "agency", label: "Agency", sort: r => (r.has_agency === "Yes" ? r.agency : "~").toLowerCase(), cls: "hide-sm agency-c" },
     { key: "weak", label: "Weak presence", sort: r => -r.weak, cls: "hide-sm weak-c" },
@@ -110,7 +106,7 @@ window.PHViewer = (function () {
   const PAGE = 200;
   const SAVED_KEY = "prospect-hunter:saved-lists";
   let RUNS = [], ROWS = [], VALUES = [], DOWNLOADS = [];
-  let state = { run: "", filters: {}, q: "", sort: "tier", limit: PAGE, inspect: null, list: null, weakMin: 4 };
+  let state = { run: "", filters: {}, q: "", sort: "weak", limit: PAGE, inspect: null, list: null, weakMin: 4 };
   const $ = (sel, el = document) => el.querySelector(sel);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmt = n => n.toLocaleString("en-US");
@@ -124,7 +120,7 @@ window.PHViewer = (function () {
   // ---------- link state ----------
   function readHash(enc) {
     try {
-      if (enc) { const s = JSON.parse(decodeURIComponent(enc)); Object.assign(state, { filters: s.filters || {}, q: s.q || "", sort: s.sort || "tier", list: s.list || null, weakMin: s.weakMin || 4 }); return true; }
+      if (enc) { const s = JSON.parse(decodeURIComponent(enc)); Object.assign(state, { filters: s.filters || {}, q: s.q || "", sort: s.sort || "weak", list: s.list || null, weakMin: s.weakMin || 4 }); return true; }
     } catch (e) { /* ignore a malformed link */ }
     return false;
   }
@@ -255,14 +251,14 @@ window.PHViewer = (function () {
       const top = [...s.reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([v, n]) => `${esc(v)} ${fmt(n)}`).join(" · ");
       left -= s.removed.length;
       return `<span class="n minus">−${fmt(s.removed.length)}</span>
-        <span class="lbl"><b>${esc(s.f.label)}</b>: keeping ${esc(s.sel.join(", "))}<span class="sub">${s.removed.length ? "Removed: " + top : "Removes nothing after the filters above it."}</span></span>
+        <span class="lbl"><b>${esc(s.f.label)}</b>: keeping ${esc(s.sel.join(", "))}<span class="sub">${s.removed.length ? "Hidden: " + top : "Hides nothing after the filters above it."}</span></span>
         <span class="n">${fmt(left)} left</span>
         <span class="acts">${s.removed.length ? `<button data-inspect="${s.f.key}">Show these</button>` : ""}<button data-reset="${s.f.key}">Reset</button></span>`;
     }).join("");
     box.innerHTML = `<details class="funnel" ${wasOpen ? "open" : ""}><summary><span class="caret">▸</span> What's filtered out and why
       <span class="sub">${steps.length ? `${fmt(start)} businesses → ${steps.length} filter${steps.length > 1 ? "s" : ""} → ${fmt(left)}` : "no filters on"}</span></summary>
       ${steps.length ? `<div class="steps"><span class="n">${fmt(start)}</span><span class="lbl"><b>Pulled by this run</b>${state.q ? " (matching the search)" : ""}</span><span></span><span></span>${lines}
-      <span class="n total">${fmt(left)}</span><span class="lbl total">On the list</span><span class="total"></span><span class="total"></span></div>` : ""}
+      <span class="n total">${fmt(left)}</span><span class="lbl total">Showing</span><span class="total"></span><span class="total"></span></div>` : ""}
     </details>`;
     box.querySelector("details").addEventListener("toggle", e => { box.dataset.open = e.target.open ? "1" : "0"; });
     return steps;
@@ -278,8 +274,6 @@ window.PHViewer = (function () {
 
   function cell(r, c) {
     switch (c.key) {
-      case "tier": return `<span class="tier t${r.tier}">${r.tier}</span><div class="sub num">${r.score}</div>`;
-      case "score": return `<span class="num">${r.score}</span>`;
       case "name": return `<div class="nm">${esc(r.name)}</div><div class="sub">${esc([[r.city, r.state].filter(Boolean).join(", "), r.cat].filter(Boolean).join(" · "))}</div>`
         + (r.lg !== "Not flagged" ? `<span class="lgtag ${r.lg === "Check by hand" ? "c" : ""}">${esc(r.lg)}</span>` : "")
         + `<div class="sub mob-only">${r.has_agency === "Yes" ? esc(r.agency) + " · " : ""}weak ${r.weak}${r.weak_why ? ": " + esc(r.weak_why.split(" · ").slice(0, 2).join(" · ")) : ""}</div>`;
@@ -287,7 +281,7 @@ window.PHViewer = (function () {
       case "reviews": return `<span class="num">${fmt(r.reviews)}</span>`;
       case "last": return r.days === null ? `<span class="sub">Not checked</span>` : `<span class="num">${ago(r.days)}</span><div class="sub num">${r.r12 >= 10 ? "10+" : r.r12} in 12 mo</div>`;
       case "trade": return lvlTag(r.web);
-      case "agency": return r.has_agency === "Yes" ? `<div class="ell" title="${esc(r.agency + " · " + r.agency_type)}">${esc(r.agency)}</div><div class="sub">${r.agency_clients} in this campaign</div>` : r.agency ? `<div class="ell sub" title="${esc(r.agency_how)}">${esc(r.agency)} (unsure)</div>` : `<span class="sub">None found</span>`;
+      case "agency": return r.has_agency === "Yes" ? `<div class="ell" title="${esc(r.agency)}">${esc(r.agency)}</div><div class="sub">${r.agency_clients} in this campaign</div>` : r.agency ? `<div class="ell sub" title="${esc(r.agency_how)}">${esc(r.agency)} (unsure)</div>` : `<span class="sub">None found</span>`;
       case "contact": return `<div class="num">${esc(r.phone)}</div><div class="sub ell" title="${esc(r.email)}">${esc(r.email)}</div>`;
       case "weak": return r.weak ? `<b class="num">${r.weak}</b> <span class="sub wrap">${esc(r.weak_why.split(" · ").slice(0, 3).join(" · "))}</span>` : `<span class="sub">0</span>`;
     }
@@ -312,7 +306,7 @@ window.PHViewer = (function () {
     rows.sort((a, b) => {
       const x = col.sort(a), y = col.sort(b);
       if (x < y) return -dir; if (x > y) return dir;
-      return (a.tier - b.tier) || (b.score - a.score) || (b.reviews - a.reviews);
+      return (b.weak - a.weak) || (b.reviews - a.reviews);
     });
     lastShown = rows;
     $("#count").innerHTML = `${fmt(matched.length)}<small>of ${fmt(ROWS.length)} businesses</small>`;
@@ -346,13 +340,13 @@ window.PHViewer = (function () {
   function detail(r) {
     const row = (k, v) => v === "" || v === null || v === undefined ? "" : `<dt>${esc(k)}</dt><dd>${v}</dd>`;
     const link = (u, t) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t || u)}</a>` : "";
-    $("#drawer").innerHTML = `<header><div><h2>${esc(r.name)}</h2><div class="sub">${esc([[r.city, r.state].filter(Boolean).join(", "), "Tier " + r.tier, "score " + r.score].filter(Boolean).join(" · "))}</div></div><button class="btn" id="close">Close</button></header>
+    $("#drawer").innerHTML = `<header><div><h2>${esc(r.name)}</h2><div class="sub">${esc([r.city, r.state].filter(Boolean).join(", "))}</div></div><button class="btn" id="close">Close</button></header>
       <div class="body">
-        <div class="whybox">${esc(r.why || "No growth gaps found.")}</div>
+        <div class="whybox"><b>Weak presence ${r.weak}</b>${r.weak_why ? ": " + esc(r.weak_why) : ": nothing weak found"}</div>
         <div class="section-t">Agency and weak presence</div><dl class="kv">
-          ${row("Agency", r.agency ? esc(r.agency) + ` <span class="sub">(${esc(r.agency_type)}, ${r.agency_clients} in this campaign${r.has_agency === "Yes" ? "" : ", unsure"})</span>` : "None found")}
+          ${row("Agency", r.agency ? esc(r.agency) + ` <span class="sub">(${r.agency_clients} in this campaign${r.has_agency === "Yes" ? "" : ", unsure"})</span>` : "None found")}
           ${row("How we know", esc(r.agency_how))}${row("Agency site", r.agency_site ? link("https://" + r.agency_site, r.agency_site) : "")}
-          ${row("Weak presence", `<b>${r.weak}</b>${r.weak_why ? " · " + esc(r.weak_why) : ""}`)}${row("Photos on profile", r.photos)}</dl>
+          ${row("Photos on profile", r.photos)}</dl>
         <div class="section-t">Contact</div><dl class="kv">
           ${row("Phone", esc(r.phone))}${row("Best email", esc(r.email) + (r.email ? ` <span class="sub">(${esc(r.email_src)})</span>` : ""))}
           ${row("Other emails", esc(r.other_emails))}${row("Website", link(r.website))}${row("Google profile", link(r.maps, "Open in Google Maps"))}
@@ -378,9 +372,9 @@ window.PHViewer = (function () {
   function closeDrawer() { $("#drawer").classList.remove("open"); $("#scrim").classList.remove("show"); $("aside").classList.remove("open"); $(".menu") && $(".menu").classList.remove("open"); }
 
   function exportCsv() {
-    const cols = ["tier", "score", "why", "agency", "weak", "weak_why", "name", "phone", "email", "email_src", "other_emails", "website", "maps", "city", "state", "zip",
+    const cols = ["name", "lg", "agency", "weak", "weak_why", "phone", "email", "email_src", "other_emails", "website", "maps", "city", "state", "zip",
       "rating", "reviews", "last_review", "r12", "activity", "fit", "found", "web", "mentions", "trade_page", "services", "cat", "other_cats",
-      "sab", "agency_type", "agency_clients", "agency_site", "speed", "https", "builder", "copyright",
+      "sab", "agency_clients", "agency_site", "speed", "https", "builder", "copyright",
       "ads", "pixel", "analytics", "social", "franchise", "lg", "lg_ev", "claimed", "has_agency", "agency_conf", "agency_how", "photos", "id"];
     const q = v => { const s = String(v ?? "").replace(/^[+=\-@]+/, ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const csv = [cols.join(",")].concat(lastShown.map(r => cols.map(c => q(c === "r12" && r.r12 >= 10 ? "10+" : r[c])).join(","))).join("\n");
@@ -419,7 +413,7 @@ window.PHViewer = (function () {
             <button class="btn" id="clear" title="Remove every filter and show everything the run pulled">Clear all filters</button>
             <button class="btn" id="save">Save list</button><button class="btn" id="copy">Copy link</button>
             <span class="menu" id="dl"><button class="btn" id="dlbtn">Downloads ▾</button><span class="list">
-              ${(META.downloads || []).map(f => `<a href="/api/campaigns/${esc(state.run)}/files/${esc(f)}" download>${esc(f === "prospects.xlsx" ? "Workbook (prospects.xlsx)" : f === "all.csv" ? "Everything (all.csv)" : "Filtered by the search settings (prospects.csv)")}</a>`).join("")}
+              ${(META.downloads || []).map(f => `<a href="/api/campaigns/${esc(state.run)}/files/${esc(f)}" download>${esc(f === "businesses.xlsx" ? "Workbook (businesses.xlsx)" : "Everything (all.csv)")}</a>`).join("")}
             </span></span>
             <button class="btn primary" id="csv">Export this view</button></div></div>
         <div class="chips" id="chips"></div>
@@ -450,7 +444,7 @@ window.PHViewer = (function () {
       const b = e.target.closest("button"); if (!b) return;
       if (b.dataset.q) { state.q = ""; $("#q").value = ""; }
       else if (b.dataset.resetKey) delete state.filters[b.dataset.resetKey];
-      else if (b.dataset.chipOff) { const f = { ...state.filters }; const c = CHIPS.find(x => x.key === b.dataset.chipOff); c.set(f, false); if (c.key === "weak") delete f.has_agency; if (state.sort === "weak") state.sort = "tier"; state.filters = f; }
+      else if (b.dataset.chipOff) { const f = { ...state.filters }; const c = CHIPS.find(x => x.key === b.dataset.chipOff); c.set(f, false); if (c.key === "weak") delete f.has_agency;  state.filters = f; }
       else { state.filters[b.dataset.key] = (state.filters[b.dataset.key] || []).filter(v => v !== b.dataset.val); if (!state.filters[b.dataset.key].length) delete state.filters[b.dataset.key]; }
       state.limit = PAGE; render();
     });
@@ -466,7 +460,7 @@ window.PHViewer = (function () {
     $("#saved").addEventListener("click", e => {
       const b = e.target.closest("button"); if (!b) return;
       const lists = savedForRun();
-      if (b.dataset.open !== undefined) { const l = lists[+b.dataset.open]; state.filters = clone(l.filters); state.q = l.q || ""; $("#q").value = state.q; state.sort = l.sort || "tier"; state.inspect = null; state.list = l.name; state.limit = PAGE; render(); }
+      if (b.dataset.open !== undefined) { const l = lists[+b.dataset.open]; state.filters = clone(l.filters); state.q = l.q || ""; $("#q").value = state.q; state.sort = l.sort || "weak"; state.inspect = null; state.list = l.name; state.limit = PAGE; render(); }
       if (b.dataset.del !== undefined) {
         const l = lists[+b.dataset.del];
         if (!confirm(`Delete the saved list "${l.name}"?`)) return;
@@ -483,7 +477,7 @@ window.PHViewer = (function () {
       if (on && c.key === "lgonly") CHIPS[0].set(f, false);
       if (!on && c.key === "agency") CHIPS[3].set(f, false);
       c.set(f, on);
-      if (c.key === "weak") state.sort = on ? "weak" : (state.sort === "weak" ? "tier" : state.sort);
+      if (c.key === "weak") state.sort = on ? "weak" : (state.sort === "weak" ? "weak" : state.sort);
       setFilters(f);
     });
     $("#quick").addEventListener("change", e => {
@@ -507,7 +501,7 @@ window.PHViewer = (function () {
       META = d.meta;
       ROWS = d.rows.map(a => { const o = {}; d.cols.forEach((c, i) => { o[c] = a[i]; }); return o; });
       VALUES = ROWS.map(r => F.map(f => f.get(r)));
-      Object.assign(state, { filters: {}, q: "", sort: "tier", list: null, weakMin: 4 });
+      Object.assign(state, { filters: {}, q: "", sort: "weak", list: null, weakMin: 4 });
       readHash(enc);
       state.run = id; state.inspect = null; state.limit = PAGE;
       shell(); render();
