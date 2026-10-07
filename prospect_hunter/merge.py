@@ -72,6 +72,21 @@ def website_level(r, c, prof=None):
     return LEVELS[3]
 
 
+def confirmed_off_trade(r):
+    """Drop only when it's confirmed the business doesn't offer the trade: not the trade's category, the website was read
+    and doesn't mention it (or only in an excluded sense), and the Google name, description, services and review
+    topics don't either. If the site couldn't be read, or anything mentions it, the person searching decides."""
+    if r["_status"] in ("primary", "secondary"):
+        return False
+    if r.get("website_level") not in (LEVELS[2], LEVELS[3]):  # Wrong sense only, No mention on homepage
+        return False
+    if r.get("trade_found_in") in ("name", "description", "Google services") or int(r.get("trade_in_review_topics") or 0):
+        return False
+    if r.get("trade_word_in_name"):  # 'Top Deck Inc': the word in its own name, even in an excluded sense, is unsure
+        return False
+    return True
+
+
 def trade_evidence(r):
     """Does anything say this business sells the trade?
     - the trade's category (primary or secondary), or Google services that list it: yes;

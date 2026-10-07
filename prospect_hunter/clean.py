@@ -85,6 +85,11 @@ def run(items, prof):
         rating = i.get("rating") or {}
         st = STATUS_PRIMARY if primary else STATUS_SECONDARY if secondary else STATUS_NONE
         excluded_name = bool(names_re and names_re.search(i.get("title") or ""))
+        topics = topic_hits(prof, i)
+        # The provider's keyword filter is a substring match ("%deck%" finds "Cudeck"). A business outside the trade's
+        # categories with no whole-word keyword anywhere on its profile was pulled by that alone: it never enters.
+        drop = "" if fit in ("primary", "secondary") or any_raw or topics else \
+            "keyword only inside another word on the profile (provider substring match)"
         tags[fit] += 1
         rows.append({
             "category_status": status_label(prof, st), "_status": st,
@@ -104,7 +109,8 @@ def run(items, prof):
             "has_hours": "yes" if ((i.get("work_time") or {}).get("work_hours") or {}).get("timetable") else "no",
             "trade_found_in": found_in,
             "trade_in_google_services": in_svc,
-            "trade_in_review_topics": topic_hits(prof, i),
+            "trade_in_review_topics": topics, "_drop": drop,
+            "trade_word_in_name": "yes" if raw_hits(prof, i.get("title")) else "",
             "google_services": services_text(i, 450),
             "excluded_by_name_rule": "yes" if excluded_name else "",
             "google_maps_url": i.get("check_url") or "", "place_id": i.get("place_id"), "cid": i.get("cid"),

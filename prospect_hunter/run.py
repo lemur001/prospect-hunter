@@ -147,6 +147,10 @@ def run(params, log=print):
     # 2. clean
     log("2/8 cleaning")
     rows, fits = clean.run(items, prof)
+    dropped = [r for r in rows if r.get("_drop")]
+    rows = [r for r in rows if not r.get("_drop")]
+    if dropped:
+        log(f"  dropped {len(dropped):,} pulled only by a substring match (before any paid stage)")
     # service-area listings hide their address; place them by their map pin (free, cached)
     for r in rows:
         if not r["city"] and r.get("latitude") is not None:
@@ -160,6 +164,20 @@ def run(params, log=print):
     log("3/8 crawling websites (free)")
     _uv("prospect_hunter.crawl", run_dir, log, ["httpx"])
     crawl = jsonl_by(os.path.join(run_dir, "crawl.jsonl"))
+    # confirmed not in the trade (site read, no mention anywhere): out before review dates or the registry are bought
+    for r in rows:
+        r["website_level"] = merge.website_level(r, crawl.get(r["website"]), prof)
+        if merge.confirmed_off_trade(r):
+            r["_drop"] = "website read, no mention of the trade there or on the Google profile, not the trade's category"
+    newly = [r for r in rows if r.get("_drop")]
+    dropped += newly
+    rows = [r for r in rows if not r.get("_drop")]
+    if newly:
+        log(f"  dropped {len(newly):,} confirmed not in the trade")
+    _write_csv(os.path.join(run_dir, "dropped.csv"), dropped,
+               ["_drop", "name", "primary_category", "category_fit", "trade_found_in", "website_level", "website",
+                "city", "state", "google_maps_url", "place_id"])
+    items = {pid: it for pid, it in items.items() if pid in {r["place_id"] for r in rows}}
 
     # 4. review recency (paid) only when a recency criterion is set, only for rows passing min_rating
     recent = {}
@@ -264,7 +282,7 @@ def run(params, log=print):
             pass
     dump(os.path.join(run_dir, "all_rows.json"), [{k: v for k, v in r.items() if k != "_f"} for r in rows])
     summary = {**base, "status": "done", "generated": dt.date.today().isoformat(), "location_label": loc["label"],
-               "pulled": len(items), "in_trade": sum(1 for r in rows if r.get("trade_evidence") == "yes"),
+               "pulled": len(rows), "dropped_not_in_trade": len(dropped), "in_trade": sum(1 for r in rows if r.get("trade_evidence") == "yes"),
                "lead_gen": {"removed": sum(1 for d in decisions.values() if d["decision"] == "remove"),
                             "check_by_hand": sum(1 for d in decisions.values() if d["decision"] == "check"),
                             "clusters": len(cls)},
