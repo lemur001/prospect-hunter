@@ -165,7 +165,8 @@ a.btn{text-decoration:none;display:inline-block}
 .rel label small{color:var(--muted);margin-left:auto}
 .est{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fbfbf9}
 .est .total{font-size:22px;font-weight:700}
-.est table{font-size:13px;margin-top:8px}
+.elines{margin-top:8px;display:grid;gap:6px;font-size:13px;max-width:640px}
+.eline{border-top:1px solid var(--line);padding-top:6px}
 .est td{padding:3px 10px 3px 0;border:0;vertical-align:top}
 .est .muted,.muted{color:var(--muted);font-size:12px}
 .err{color:#a33a2a;font-size:13px}
@@ -182,13 +183,58 @@ a.btn{text-decoration:none;display:inline-block}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.3);display:grid;place-items:center;z-index:60}
 .modal .box{background:#fff;border-radius:12px;padding:20px;max-width:460px;width:calc(100% - 32px)}
 .modal h3{margin:0 0 10px}
-/* info tooltips: explanations live here, never expanded under a control */
+.quick button{display:inline-flex;align-items:center;gap:6px}
+.quick button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.quick button.on .info{border-color:#fff;color:#fff}
+.quick .wmin{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.quick .wmin input{width:52px;padding:3px 6px;border:1px solid var(--line);border-radius:6px}
+.mob-only{display:none}
+td.agency-c{min-width:150px;max-width:220px}
+td.weak-c{min-width:200px;max-width:280px}
+td .sub.wrap{white-space:normal;max-width:280px}
+@media (max-width:900px){.mob-only{display:block;white-space:normal}}
+.top .secondary{display:contents}
+.more-btn{display:none}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+td.contact-c .ell{max-width:150px}
+td.weak-c{min-width:190px;max-width:240px}
+td.weak-c .sub.wrap{white-space:normal}
+td.name-c{min-width:180px;max-width:240px}
+#table thead th,#table tbody td{padding-left:8px;padding-right:8px}
+#table td .lvl{white-space:normal;max-width:84px;text-align:center}
+@media (max-width:900px){
+  .top{position:relative;gap:8px;padding:10px 12px}
+  .top .search{min-width:0;flex:1 1 140px;max-width:none}
+  .more-btn{display:inline-block}
+  .top .secondary{display:none}
+  .top.open-more .secondary{display:flex;flex-direction:column;align-items:stretch;gap:6px;position:absolute;right:12px;top:100%;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:8px;z-index:30;min-width:220px}
+  .top.open-more .secondary .menu .list{position:static;display:block;box-shadow:none;border:0;padding:0}
+  .top.open-more .secondary #dlbtn{display:none}
+  .app{grid-template-columns:minmax(0,1fr)}
+  main{min-width:0;overflow:hidden}
+}
+/* info tooltips: one shared box on <body>, fixed position, kept inside the viewport (see app.js) */
+.tipbox{position:fixed;z-index:200;max-width:min(300px,calc(100vw - 16px));background:#1d2320;color:#fff;font-size:12px;line-height:1.45;padding:8px 10px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);pointer-events:none;display:none;font-weight:400;text-transform:none;letter-spacing:0}
+.tipbox.show{display:block}
 .info{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--muted);color:var(--muted);font-size:10px;font-weight:700;cursor:help;position:relative;flex:none;font-style:normal}
-.info:hover::after,.info:focus::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);width:max-content;max-width:280px;background:#1d2320;color:#fff;font-weight:400;font-size:12px;line-height:1.4;padding:8px 10px;border-radius:8px;z-index:80;white-space:normal;text-transform:none;letter-spacing:0}
-.facets .info:hover::after,.facets .info:focus::after{left:0;transform:none}
 .app{height:calc(100vh - 53px)}
 main{height:calc(100vh - 53px)}
-@media (max-width:900px){.grid2{grid-template-columns:1fr}.hdr select{max-width:180px}}
+.hdr select{min-width:0;flex:0 1 340px}
+.hdr .grow{flex:1 1 0;min-width:0}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+@media (max-width:700px){
+  .hdr{gap:8px;padding:10px 12px}
+  .hdr .grow{display:none}
+  .hdr select{flex:1 1 0}
+  .page{padding:12px 12px 40px}
+  .card{padding:14px}
+  .clist table,.clist tbody,.clist tr,.clist td{display:block;width:100%}
+  .clist thead{display:none}
+  .clist tr{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:10px}
+  .clist td{border:0;padding:4px 0}
+  .clist td.num{display:inline-block;width:auto;margin-right:14px}
+  .bar{min-width:0}
+}
 </style>
 </head>
 <body>

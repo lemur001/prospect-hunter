@@ -1,0 +1,38 @@
+{
+ "slug": "swimming-pool-contractor",
+ "label": "Swimming pool contractor",
+ "confirmed": true,
+ "primary_category": "Swimming pool contractor",
+ "category_id": "swimming_pool_contractor",
+ "related_category_ids": [
+  "swimming_pool_repair_service",
+  "pool_cleaning_service",
+  "general_contractor",
+  "contractor",
+  "construction_company",
+  "handyman",
+  "remodeler",
+  "renovation_contractor"
+ ],
+ "related_primary_categories": [
+  "Swimming pool repair service",
+  "Pool cleaning service",
+  "General contractor",
+  "Contractor",
+  "Construction company",
+  "Handyman/Handywoman/Handyperson",
+  "Remodeler",
+  "Renovation contractor"
+ ],
+ "listing_text_like": "pool",
+ "trade_noun": "pool",
+ "term_regex": "\\b(?:pool)(e|es|ed|s|ing|ings|er|ers)?\\b",
+ "exclude_before_regex": "",
+ "exclude_after_regex": "",
+ "exclude_names_regex": "",
+ "specialist_agency_regex": "pool",
+ "franchise_names": [],
+ "not_agency_domains": [],
+ "lead_gen_industry_words": "pool",
+ "confirmed_note": "Built from the web app's new-search form."
+}

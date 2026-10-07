@@ -110,3 +110,38 @@ def contains(loc, item):
 def state_of(address):
     m = re.search(r",\s*([A-Z]{2})\s+\d{5}", address or "")
     return m.group(1) if m else ""
+
+
+_REV = {}
+
+
+def reverse(lat, lng, cache_path=None):
+    """Nearest city and state for a point (OpenStreetMap Nominatim, free, <= 1 request/second). Cached on disk.
+    For service-area listings that hide their address but still have map coordinates."""
+    import os
+    key = f"{round(lat, 3)},{round(lng, 3)}"
+    if cache_path and not _REV:
+        try:
+            _REV.update(json.load(open(cache_path)))
+        except (OSError, ValueError):
+            pass
+    if key in _REV:
+        return _REV[key]
+    wait = 1.1 - (time.time() - _last[0])
+    if wait > 0:
+        time.sleep(wait)
+    _last[0] = time.time()
+    url = "https://nominatim.openstreetmap.org/reverse?" + urllib.parse.urlencode(
+        {"format": "jsonv2", "lat": lat, "lon": lng, "zoom": 10, "addressdetails": 1})
+    try:
+        a = json.load(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "prospect-hunter/0.1"}),
+                                             timeout=30)).get("address") or {}
+    except Exception:  # noqa: BLE001 - a missing city is not worth failing a run
+        return None
+    city = a.get("city") or a.get("town") or a.get("village") or a.get("hamlet") or a.get("county") or ""
+    st = STATE_NAMES.get((a.get("state") or "").lower(), "")
+    _REV[key] = {"city": city, "state": st}
+    if cache_path:
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        json.dump(_REV, open(cache_path, "w"))
+    return _REV[key]

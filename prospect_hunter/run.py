@@ -147,6 +147,12 @@ def run(params, log=print):
     # 2. clean
     log("2/8 cleaning")
     rows, fits = clean.run(items, prof)
+    # service-area listings hide their address; place them by their map pin (free, cached)
+    for r in rows:
+        if not r["city"] and r.get("latitude") is not None:
+            g = location.reverse(r["latitude"], r["longitude"], os.path.join(ROOT, "cache", "reverse_geocode.json"))
+            if g and g.get("city"):
+                r.update(city=g["city"] + " (approx.)", state=r["state"] or g.get("state", ""))
     dump(os.path.join(run_dir, "rows.json"), rows)
     log(f"  {len(rows):,} listings, all kept and tagged: {dict(fits)}")
 
@@ -242,7 +248,8 @@ def run(params, log=print):
                                 "unsupported": "no registry for state"}.get(x.get("result"), "")
         r["registry_entity"] = (x.get("match") or {}).get("entityName", "")
     keep, cuts = merge.apply(rows, criteria)
-    scoring.annotate(rows, prof, count_rows=keep)  # every row gets a tier and score; agency counts are on the list
+    scoring.annotate(rows, prof, count_rows=rows)  # every row gets a tier and score; agency counts cover the campaign
+    scoring.weak_presence(rows)
     keep.sort(key=lambda r: (r["priority_tier"], -r["priority_score"], -r["_f"]["reviews"]))
     fields = [k for k in rows[0].keys() if not k.startswith("_")] if rows else []
     _write_csv(os.path.join(run_dir, "all.csv"), rows, fields)
@@ -258,7 +265,9 @@ def run(params, log=print):
                "lead_gen": {"removed": sum(1 for d in decisions.values() if d["decision"] == "remove"),
                             "check_by_hand": sum(1 for d in decisions.values() if d["decision"] == "check"),
                             "clusters": len(cls)},
-               "registry": summary_registry, "agencies_found": len(groups), "spent_usd": budget.spent}
+               "registry": summary_registry, "agencies_found": len(groups), "spent_usd": budget.spent,
+               "with_agency": sum(1 for r in rows if r.get("agency") and r.get("agency_confidence") in ("high", "medium")
+                                  and not (r.get("agency_type") or "").startswith("Site builder"))}
     dump(os.path.join(run_dir, "summary.json"), summary)
 
     # 8. workbook + publish

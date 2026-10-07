@@ -91,7 +91,7 @@ def list_campaigns():
             c = get_campaign(cid)
             if c:
                 s = load(os.path.join(cdir(cid), "summary.json"), {}) if c["status"] in ("done", "stopped_at_budget") else {}
-                out.append({**c, "spent_usd": spent(cid), "prospects": s.get("prospects"), "pulled": s.get("pulled"),
+                out.append({**c, "spent_usd": spent(cid), "pulled": s.get("pulled"), "with_agency": s.get("with_agency"),
                             "queued_position": queue_position(cid)})
     out.sort(key=lambda c: c.get("created") or "", reverse=True)
     return out
@@ -126,13 +126,16 @@ def worker():
                 raise Cancelled()
 
         try:
-            res = run_mod.run({**c["params"], "run_name": cid}, log=log)
+            params = {**c["params"], "run_name": cid}
+            if c.pop("offline_once", False):
+                params.update(offline=True, budget_usd=0)
+            res = run_mod.run(params, log=log)
             c["status"] = res.get("status", "done")
             if c["status"] == "done":
                 c.update(stage="Done", stage_n=STAGES)
             elif c["status"] == "stopped_at_budget":
                 c["error"] = f"Stopped at the budget during {res.get('stage')}: {res.get('detail')}"
-            c["result"] = {k: res.get(k) for k in ("pulled", "in_trade", "prospects", "cuts", "tiers", "lead_gen",
+            c["result"] = {k: res.get(k) for k in ("pulled", "in_trade", "with_agency", "lead_gen",
                                                     "agencies_found", "spent_usd") if k in res}
         except Cancelled:
             c.update(status="stopped", error="Stopped by you. Resume re-uses everything already paid for.")
@@ -177,7 +180,8 @@ def saved_trades():
         p = load(os.path.join(niche.NICHES_DIR, f))
         if p and p.get("confirmed"):
             out.append({"slug": p["slug"], "label": p["label"], "category_id": p.get("category_id"),
-                        "term_regex": p.get("term_regex"), "trade_noun": p.get("trade_noun"),
+                        "keywords": p.get("keywords") or [p.get("trade_noun") or p.get("listing_text_like")],
+                        "trade_noun": p.get("trade_noun"),
                         "related": p.get("related_category_ids") or []})
     return out
 
@@ -225,7 +229,7 @@ def do_estimate(body):
     crit = run_mod.resolve_criteria(params)
     loc = location.resolve(params["location"])
     return {**estimate.estimate(prof, loc, crit), "location_label": loc["label"], "criteria": crit,
-            "trade": prof["label"], "term_regex": prof["term_regex"], "cap_usd": cap()}
+            "trade": prof["label"], "keywords": prof.get("keywords") or [prof.get("trade_noun")], "cap_usd": cap()}
 
 
 def cap():
@@ -258,33 +262,20 @@ def create_campaign(body):
     return c
 
 
-def rerun(seed, body):
-    """A free re-run of an earlier campaign's data with other settings: copies what it paid for (listings pages,
-    review dates) and its website crawl into a new campaign, which runs offline (no paid calls at all)."""
-    import shutil
-    src = get_campaign(seed)
-    if not src or src["status"] != "done":
+def rerun(seed, body=None):
+    """Re-run a finished campaign in place on the data it already paid for: offline, so no paid calls at all.
+    Picks up engine improvements and changed settings; replaces the old results."""
+    c = get_campaign(seed)
+    if not c or c["status"] != "done":
         raise ValueError("re-run needs a finished campaign")
-    sdir = cdir(seed)
-    prof = load(os.path.join(sdir, "niche.json"))
-    sp = load(os.path.join(sdir, "params.json"), {})
-    params = {"location": sp.get("location"), "preset": body.get("preset") or sp.get("preset"),
-              "criteria": {**(sp.get("criteria") or {}), **{k: v for k, v in (body.get("criteria") or {}).items()
-                                                             if k in run_mod.CRITERIA_KEYS}},
-              "niche": prof["slug"], "budget_usd": 0, "offline": True}
-    params["criteria"]["registry_check"] = "off"
-    cid = slug(f"{prof['slug']}-{(sp.get('location_resolved') or {}).get('label', 'rerun')}-rerun-{datetime.now():%Y%m%d-%H%M%S}")
-    os.makedirs(cdir(cid))
-    shutil.copytree(os.path.join(sdir, "raw"), os.path.join(cdir(cid), "raw"))
-    for f in ("crawl.jsonl", "reviews.jsonl", "leadgen_overrides.json"):
-        if os.path.exists(os.path.join(sdir, f)):
-            shutil.copy2(os.path.join(sdir, f), os.path.join(cdir(cid), f))
-    c = {"id": cid, "title": f"{prof['label']} · {(sp.get('location_resolved') or {}).get('label', '')} (re-run, free)",
-         "trade": prof["label"], "trade_noun": prof.get("trade_noun"), "location_label": (sp.get("location_resolved") or {}).get("label"),
-         "criteria": params["criteria"], "budget_usd": 0, "params": params, "status": "queued", "stage": "Waiting to start",
-         "stage_n": 0, "created": datetime.now().isoformat(timespec="seconds"), "rerun_from": seed}
+    if c.get("imported"):  # a command-line run: give it campaign.json so it can be queued
+        sp = load(os.path.join(cdir(seed), "params.json"), {})
+        c = {k: v for k, v in c.items() if k != "imported"}
+        c["params"] = {k: sp[k] for k in ("niche", "location", "preset", "criteria", "max_pages") if k in sp}
+        c["params"]["budget_usd"] = 0
+    c.update(status="queued", stage="Waiting to start", stage_n=0, error="", offline_once=True)
     save_campaign(c)
-    JOBS.put(cid)
+    JOBS.put(seed)
     return c
 
 
@@ -447,15 +438,14 @@ class App(BaseHTTPRequestHandler):
                                        "name": niche.display_name(cid)})
             if path == "/api/trade/related":
                 roots = [r.strip().lower() for r in re.split(r"[,\n]+", b.get("roots") or "") if r.strip()]
-                return self.send(200, {"related": niche.suggest_related(b.get("category_id") or "", roots),
-                                       "term_regex": niche.term_regex(roots) if roots else ""})
+                return self.send(200, {"related": niche.suggest_related(b.get("category_id") or "", roots)})
             if path == "/api/estimate":
                 return self.send(200, do_estimate(b))
             if path == "/api/campaigns":
                 return self.send(200, create_campaign(b))
-            m = re.match(r"^/api/campaigns/([a-z0-9-]+)/(stop|resume)$", path)
+            m = re.match(r"^/api/campaigns/([a-z0-9-]+)/(stop|resume|rerun)$", path)
             if m:
-                return self.send(200, (stop if m.group(2) == "stop" else resume)(m.group(1)))
+                return self.send(200, {"stop": stop, "resume": resume, "rerun": rerun}[m.group(2)](m.group(1)))
             return self.send(404, {"error": "not found"})
         except ValueError as ex:
             return self.send(400, {"error": str(ex)})
@@ -474,6 +464,8 @@ def main():
         raise SystemExit("empty password")
     recover()
     threading.Thread(target=worker, daemon=True).start()
+    ThreadingHTTPServer.request_queue_size = 64
+    ThreadingHTTPServer.daemon_threads = True
     srv = ThreadingHTTPServer((bind, port), App)
     print(f"Prospect Hunter on http://{bind}:{port}/ (Basic Auth user {App.user})", flush=True)
     srv.serve_forever()

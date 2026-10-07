@@ -87,6 +87,25 @@ def trade_evidence(r):
     return on_profile
 
 
+EMAIL_RE = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,24}$")
+
+
+def clean_email(e):
+    """Script keys glued onto an address ('content_library.global.email.josephsllc@yahoo.com') -> the real address.
+    A local part with 3+ dotted segments where an earlier one has an underscore, or that repeats 'email', keeps only
+    its last segment."""
+    e = (e or "").strip().lower()
+    if "@" not in e:
+        return ""
+    e = re.sub(r"^(?:%[0-9a-f]{2}|u00[0-9a-f]{2}|mailto:|\\)+", "", e)  # escaped characters glued to the front
+    local, dom = e.rsplit("@", 1)
+    parts = local.split(".")
+    if len(parts) >= 3 and (any("_" in p for p in parts[:-1]) or "email" in parts[:-1] or "mail" in parts[:-1]):
+        local = parts[-1]
+    e = f"{local}@{dom}"
+    return e if EMAIL_RE.match(e) else ""
+
+
 def enrich(rows, crawl, reviews, decisions, agency_map, prof):
     dom_names = {}
     for r in rows:
@@ -97,7 +116,11 @@ def enrich(rows, crawl, reviews, decisions, agency_map, prof):
     for r in rows:
         c = crawl.get(r["website"]) or {}
         ok = bool(c) and not c.get("error")
-        found = c.get("emails") or {}
+        found = {}
+        for e, page in (c.get("emails") or {}).items():
+            ce = clean_email(e)
+            if ce:
+                found.setdefault(ce, page)
         hosts = {host(r["website"]), host(c.get("final_url"))} - {""}
         own = [e for e in found if e.split("@")[1] in hosts]
         free = [e for e in found if e.split("@")[1] in FREEMAIL]
@@ -132,6 +155,7 @@ def enrich(rows, crawl, reviews, decisions, agency_map, prof):
             "lead_gen_evidence": lg.get("evidence", ""),
             "agency": am.get("agency", ""), "agency_website": am.get("agency_domain", ""),
             "agency_client_count": am.get("agency_group_size", ""), "agency_identified_by": am.get("agency_identified_by", ""),
+            "agency_confidence": am.get("agency_confidence", ""),
             **review_recency(reviews.get(str(r["cid"]))),
             "franchise_flag": "yes" if (len(dom_names.get(host(r["website"]), ())) >= 3
                                         or any(f in (r["name"] or "").lower() for f in franchise_names)) else "",

@@ -4,6 +4,7 @@ import re
 from collections import Counter
 
 from . import location, niche
+from .merge import clean_email
 from .util import host, us_phone
 
 STATUS_PRIMARY = "primary"      # trade is the primary Google category
@@ -29,8 +30,28 @@ def raw_hits(prof, text):
     return len(re.findall(prof["term_regex"], text or "", re.I))
 
 
-def services_text(i):
-    return " | ".join(s.get("title") or "" for s in i.get("services") or [] if isinstance(s, dict))
+def services_text(i, limit=None):
+    """Google services as one line. With limit, whole items only, then '+N more'."""
+    items = [s.get("title") or "" for s in i.get("services") or [] if isinstance(s, dict) and s.get("title")]
+    if limit is None:
+        return " | ".join(items)
+    out, n = [], 0
+    for t in items:
+        if n + len(t) > limit and out:
+            break
+        out.append(t)
+        n += len(t) + 3
+    rest = len(items) - len(out)
+    return " | ".join(out) + (f" +{rest} more" if rest else "")
+
+
+def city_of(i):
+    """address_info.city, else parsed from the address ('123 Main St, Minooka, IL 60447')."""
+    a = i.get("address_info") or {}
+    if a.get("city"):
+        return a["city"]
+    m = re.search(r"([^,]+),\s*[A-Z]{2}\s+\d{5}", i.get("address") or "")
+    return m.group(1).strip() if m else ""
 
 
 def topic_hits(prof, i):
@@ -58,7 +79,8 @@ def run(items, prof):
             "wrong sense only" if any_raw else "not on profile"
         a = i.get("address_info") or {}
         site = host(i.get("url"))
-        emails = sorted({c["value"].lower() for c in i.get("contact_info") or [] if c.get("type") == "mail"})
+        emails = sorted({e for e in (clean_email(c.get("value")) for c in i.get("contact_info") or []
+                                     if c.get("type") == "mail") if e})
         matched = [e for e in emails if site and e.split("@")[-1] in (site, "www." + site)]
         rating = i.get("rating") or {}
         st = STATUS_PRIMARY if primary else STATUS_SECONDARY if secondary else STATUS_NONE
@@ -72,15 +94,18 @@ def run(items, prof):
             "phone": us_phone(i.get("phone")), "website": i.get("url") or "",
             "email_on_website_domain": "; ".join(matched),
             "other_emails_unverified": "; ".join(e for e in emails if e not in matched),
-            "address": i.get("address") or "", "city": a.get("city") or "",
+            "address": i.get("address") or "", "city": city_of(i),
             "state": location.state_of(i.get("address")), "zip": a.get("zip") or "",
             "service_area": "yes" if not a.get("address") else "no",
             "rating": rating.get("value") or "", "reviews": rating.get("votes_count") or 0,
             "claimed": "yes" if i.get("is_claimed") else "no",
+            "photos": int(i.get("total_photos") or 0),
+            "has_description": "yes" if (i.get("description") or "").strip() else "no",
+            "has_hours": "yes" if ((i.get("work_time") or {}).get("work_hours") or {}).get("timetable") else "no",
             "trade_found_in": found_in,
             "trade_in_google_services": in_svc,
             "trade_in_review_topics": topic_hits(prof, i),
-            "google_services": svc[:500],
+            "google_services": services_text(i, 450),
             "excluded_by_name_rule": "yes" if excluded_name else "",
             "google_maps_url": i.get("check_url") or "", "place_id": i.get("place_id"), "cid": i.get("cid"),
             "latitude": i.get("latitude"), "longitude": i.get("longitude"),

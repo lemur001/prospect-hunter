@@ -49,6 +49,28 @@ BUILDER_SITES = {"godaddy.com": "GoDaddy site builder", "webador.com": "Webador 
                  "squarespace.com": "Squarespace", "weebly.com": "Weebly", "homestead.com": "Homestead site builder"}
 
 
+GENERIC_CREDIT = {"vision", "intention", "design", "designs", "media", "marketing", "digital", "web", "creative", "studio",
+                  "solutions", "graphics", "concepts", "innovations", "elevate", "ignite", "spark", "pulse", "impact"}
+ORIG_CASE = {}
+
+
+def nice_name(n):
+    """Display casing for a credited name: keep the site's own casing when it had any; domains stay lowercase;
+    short vowel-less words are acronyms (mtc -> MTC); otherwise capitalize words without breaking apostrophes."""
+    n = ORIG_CASE.get(n.lower(), n)
+    if "." in n and " " not in n:
+        return n.lower()
+    if n != n.lower() and n != n.upper():
+        return n
+    out = []
+    for w in n.split():
+        if len(w) <= 4 and not re.search(r"[aeiou]", w, re.I):
+            out.append(w.upper())
+        else:
+            out.append(w[:1].upper() + w[1:].lower())
+    return " ".join(out)
+
+
 def credit_name(line):
     m = re.search(r"\b(?:by|with)\s*:?\s*(.+)$", line, re.I)
     n = (m.group(1) if m else "").strip(" .,:-")
@@ -81,6 +103,8 @@ def run(rows, crawl, prof):
             n = credit_name(c)
             if n and not any(w in n.lower() for w in first):
                 ev[s]["credit_names"].add(n.lower())
+                if n.lower() not in ORIG_CASE or (ORIG_CASE[n.lower()] == n.lower() and n != n.lower()):
+                    ORIG_CASE[n.lower()] = n
         for p in a.get("platforms") or []:
             if p in MARKETING_PLATFORMS:
                 ev[s]["platforms"].add(p)
@@ -102,12 +126,12 @@ def run(rows, crawl, prof):
     for s in sites:
         e = ev[s]
         if e["credit_domains"]:
-            d = max(e["credit_domains"], key=lambda d: cd_count[d])
-            label = next((n.title() for n in e["credit_names"]), "")
+            d = max(sorted(e["credit_domains"]), key=lambda d: cd_count[d])  # sorted: ties break the same way every run
+            label = next((nice_name(n) for n in sorted(e["credit_names"])), "")
             direct[s] = (d, f"{label} ({d})" if label else d, "footer credit on their website")
         elif e["credit_names"]:
-            n = max(e["credit_names"], key=lambda n: cn_count[n])
-            direct[s] = (n, n.title(), "footer credit on their website")
+            n = max(sorted(e["credit_names"]), key=lambda n: cn_count[n])
+            direct[s] = (n, nice_name(n), "footer credit on their website")
         elif e["platforms"]:
             p = sorted(e["platforms"])[0]
             direct[s] = (p, p, "marketing platform found in site code")
@@ -118,7 +142,7 @@ def run(rows, crawl, prof):
                 name_to_dom[n][d] += 1
     for s, (k, lab, how) in list(direct.items()):
         if k in name_to_dom:
-            d = name_to_dom[k].most_common(1)[0][0]
+            d = max(sorted(name_to_dom[k]), key=lambda x: name_to_dom[k][x])
             direct[s] = (d, f"{lab} ({d})", how)
     for s, (k, lab, how) in list(direct.items()):
         if k in ALIAS:
@@ -128,7 +152,7 @@ def run(rows, crawl, prof):
     labels = defaultdict(Counter)
     for s, (k, lab, _) in direct.items():
         labels[k][lab] += 1
-    display = {k: c.most_common(1)[0][0] for k, c in labels.items()}
+    display = {k: max(sorted(c), key=lambda x: c[x]) for k, c in labels.items()}
 
     # 2. tracking-ID groups
     parent = {s: s for s in sites}
@@ -162,14 +186,15 @@ def run(rows, crawl, prof):
             continue
         credited = Counter(direct[s][0] for s in members if s in direct)
         shared = sorted({i for s in members for i in ev[s]["ids"] if len(id_members[i] & members) >= 2})
-        if credited and credited.most_common(1)[0][1] >= max(2, 0.5 * sum(credited.values())):
-            k = credited.most_common(1)[0][0]
+        top_c = max(sorted(credited.items()), key=lambda x: x[1]) if credited else ("", 0)  # sorted: stable ties
+        if credited and top_c[1] >= max(2, 0.5 * sum(credited.values())):
+            k = top_c[0]
             name, how = f"Likely {display[k]}", f"shares tracking/verification IDs with sites crediting {display[k]}"
         else:
             fl = Counter(l["domain"] for s_ in members
                          for l in {x["domain"]: x for x in (crawl[s_].get("credit_links") or [])}.values()
                          if l["domain"] not in not_agency or l["domain"] in BUILDER_SITES)
-            top = fl.most_common(1)[0] if fl else ("", 0)
+            top = max(sorted(fl.items()), key=lambda x: x[1]) if fl else ("", 0)
             if top[1] >= max(2, 0.6 * len(members)):
                 k = ALIAS.get(top[0], top[0])
                 if top[0] in BUILDER_SITES:
@@ -202,7 +227,16 @@ def run(rows, crawl, prof):
                        "businesses": distinct, "direct_credit_sites": direct_n,
                        "states": sorted({r["state"] for r in biz if r["state"]}),
                        "sample_clients": sorted({r["name"] for r in biz})[:8]})
+        name = assign[next(iter(sorted(members)))]["agency"]
+        # Confidence: a credited domain, a known marketing platform, or tracking IDs shared across different brands
+        # are firm. A credit that is only a name is firm only if it's more than one generic word.
+        name_only = not dom and not name.startswith(("Likely ", "Unidentified agency")) and name not in MARKETING_PLATFORMS \
+            and not any(name == v for v in ALIAS.values())
+        words = re.findall(r"[a-z]+", name.lower())
+        junk = re.search(r"scroll|back to top|\bbbb\b|compromise|\bstock\b|copyright|reserved|cookie|^out\b|^in\b|^with\b", name.lower())
+        conf = "low" if name_only and (len(words) <= 1 or all(w in GENERIC_CREDIT for w in words) or junk) else \
+            ("medium" if name_only else "high")
         for s in members:
             agency_map[s] = {"agency": assign[s]["agency"], "agency_domain": dom, "agency_group_size": distinct,
-                             "agency_identified_by": assign[s]["how"]}
+                             "agency_identified_by": assign[s]["how"], "agency_confidence": conf}
     return agency_map, groups

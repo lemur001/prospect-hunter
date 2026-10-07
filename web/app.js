@@ -16,6 +16,52 @@
   let CATS = null, TRADES = [], PRESETS = {}, APPSTATE = { campaigns: [], cap_usd: 25 };
   let pollTimer = null;
 
+  // ---------- info tooltips: one shared element, fixed, flipped above when it doesn't fit, clamped 8px inside ----------
+  const tipBox = document.createElement("div");
+  tipBox.className = "tipbox"; tipBox.setAttribute("role", "tooltip");
+  document.body.appendChild(tipBox);
+  let tipFor = null;
+  function showTip(el) {
+    tipFor = el;
+    tipBox.textContent = el.dataset.tip || "";
+    tipBox.classList.add("show");
+    // clamp to the part of the page actually on screen (the visual viewport; on phones it can be smaller than the layout one)
+    const vv = window.visualViewport, ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0;
+    const vw = vv ? vv.width : document.documentElement.clientWidth, vh = vv ? vv.height : document.documentElement.clientHeight;
+    const r = el.getBoundingClientRect(), b = tipBox.getBoundingClientRect(), M = 8;
+    let left = r.left + r.width / 2 - b.width / 2;
+    left = Math.max(ox + M, Math.min(left, ox + vw - b.width - M));
+    let top = r.bottom + 6;
+    if (top + b.height > oy + vh - M) top = r.top - 6 - b.height;   // flip above
+    top = Math.max(oy + M, Math.min(top, oy + vh - b.height - M));
+    tipBox.style.left = left + "px"; tipBox.style.top = top + "px";
+  }
+  function hideTip() { tipFor = null; tipBox.classList.remove("show"); }
+  const TIP = ".info, [data-tip]";
+  document.addEventListener("mouseover", e => { const el = e.target.closest && e.target.closest(TIP); if (el) showTip(el); });
+  document.addEventListener("mouseout", e => { const el = e.target.closest && e.target.closest(TIP); if (el && el === tipFor && !el.contains(e.relatedTarget)) hideTip(); });
+  document.addEventListener("focusin", e => { const el = e.target.closest && e.target.closest(TIP); if (el) showTip(el); });
+  document.addEventListener("focusout", e => { if (e.target.closest && e.target.closest(TIP)) hideTip(); });
+  // touch: a long press on anything with a tip shows it and swallows the click that follows
+  let pressTimer = null, longPressed = false;
+  document.addEventListener("touchstart", e => {
+    const el = e.target.closest && e.target.closest("[data-tip]:not(.info)");
+    longPressed = false; clearTimeout(pressTimer);
+    if (el) pressTimer = setTimeout(() => { longPressed = true; showTip(el); }, 450);
+  }, { passive: true });
+  document.addEventListener("touchend", () => clearTimeout(pressTimer), { passive: true });
+  document.addEventListener("touchmove", () => clearTimeout(pressTimer), { passive: true });
+  document.addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest("[data-tip]")) e.preventDefault(); });
+  document.addEventListener("click", e => {
+    if (longPressed) { longPressed = false; e.preventDefault(); e.stopPropagation(); return; }
+    const el = e.target.closest && e.target.closest(".info");   // tap on an info icon; inside a <summary> it mustn't toggle
+    if (el) { e.preventDefault(); e.stopPropagation(); tipFor === el && tipBox.classList.contains("show") ? hideTip() : showTip(el); }
+    else hideTip();
+  }, true);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") hideTip(); });
+  document.addEventListener("scroll", hideTip, true);
+  window.addEventListener("resize", hideTip);
+
   // ---------- header: brand, campaign picker (top right), new search ----------
   function header(current) {
     const done = APPSTATE.campaigns.filter(c => c.status === "done");
@@ -65,7 +111,7 @@
             <div class="seg" id="locType">${[["radius", "Radius"], ["state", "State"], ["national", "Nationwide"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${form.locType === v ? "on" : ""}">${l}</button>`).join("")}</div>
             <div id="locBox" class="row" style="margin-top:6px"></div></div>
           <div class="field"><label for="preset">Criteria ${tip("A preset fills the fields below. Every other filter can be changed for free after the run.")}</label>
-            <select id="preset">${Object.entries(PRESETS).map(([k, p]) => `<option value="${esc(k)}" ${form.preset === k ? "selected" : ""}>${esc(k)}: ${esc(p.description || "")}</option>`).join("")}</select></div>
+            <select id="preset">${Object.entries(PRESETS).map(([k, p]) => `<option value="${esc(k)}" ${form.preset === k ? "selected" : ""}>${esc(p.label || k)}</option>`).join("")}</select></div>
           <div class="field"><label for="minrev">Minimum reviews ${tip("Applied in the paid pull, so it drives the cost. Businesses below it are never pulled.")}</label><input type="number" id="minrev" min="0" step="1"></div>
           <div class="field"><label for="minrating">Minimum rating ${tip("Review dates are only bought for businesses at or above this rating.")}</label>
             <select id="minrating"><option value="">Any</option><option>3.5</option><option>4.0</option><option>4.5</option></select></div>
@@ -73,8 +119,6 @@
             <select id="recency"><option value="">Don't check</option><option value="365">1 year</option><option value="730">2 years</option><option value="1095">3 years</option></select></div>
           <div class="field"><label for="sab">Service area ${tip("Service-area businesses hide their street address on Google.")}</label>
             <select id="sab"><option value="">Any</option><option value="exclude">Storefronts only</option><option value="only">Service-area only</option></select></div>
-          <div class="field"><label for="leadgen">Lead-gen listings ${tip("They're kept and tagged either way; this only sets the default list.")}</label>
-            <select id="leadgen"><option value="1">Leave out of the list</option><option value="">Keep in the list</option></select></div>
           <div class="field"><label for="registry">Business registry check ${tip("Checks the state's business registry for listings the lead-gen screen can't decide. A small paid lookup each.")}</label>
             <select id="registry"><option value="off">Off</option><option value="check">Check undecided listings</option></select></div>
           <div class="field"><label for="budget">Budget (USD) ${tip(`The most this search can spend. It stops before going over. Cap: ${usd(APPSTATE.cap_usd)} per search.`)}</label>
@@ -96,7 +140,6 @@
     $("#minrating").value = c.min_rating === null || c.min_rating === undefined ? "" : Number(c.min_rating).toFixed(1);
     $("#recency").value = c.max_days_since_last_review ?? "";
     $("#sab").value = c.service_area || "";
-    $("#leadgen").value = c.exclude_lead_gen ? "1" : "";
     $("#registry").value = c.registry_check || "off";
   }
 
@@ -138,24 +181,22 @@
     $("#preset").onchange = e => { form.preset = e.target.value; form.criteria = presetCriteria(form.preset); fillCriteria(); estimateSoon(); };
     const crit = () => {
       form.criteria = { min_reviews: $("#minrev").value, min_rating: $("#minrating").value, max_days_since_last_review: $("#recency").value,
-        exclude_lead_gen: $("#leadgen").value === "1", exclude_franchises: false, registry_check: $("#registry").value, service_area: $("#sab").value };
+        exclude_lead_gen: !!form.criteria.exclude_lead_gen, exclude_franchises: false, registry_check: $("#registry").value, service_area: $("#sab").value };
       estimateSoon();
     };
-    ["#minrev", "#minrating", "#recency", "#sab", "#leadgen", "#registry"].forEach(s => $(s).addEventListener("change", crit));
+    ["#minrev", "#minrating", "#recency", "#sab", "#registry"].forEach(s => $(s).addEventListener("change", crit));
     $("#minrev").addEventListener("input", crit);
     $("#budget").addEventListener("input", e => { form.budget = e.target.value; renderEstimate(); });
     $("#testPage").onchange = e => { form.testPage = e.target.checked; estimateSoon(); };
     $("#launch").onclick = launch;
   }
 
-  // same as the server's niche.term_regex, for display only
-  const rxOf = roots => "\\b(?:" + roots.split(",").map(r => r.trim().toLowerCase()).filter(Boolean).join("|") + ")(e|es|ed|s|ing|ings|er|ers)?\\b";
 
   function renderTradeBox() {
     const box = $("#tradeBox"); if (!box) return;
     if (form.mode === "saved") {
       const t = form.trade;
-      box.innerHTML = `<div class="muted">Saved trade. Keyword match: <code>${esc(t.term_regex)}</code> · also searches ${t.related.length} related categories when their listing uses the keyword. <a href="#" id="customize">Change the keyword or categories</a></div>`;
+      box.innerHTML = `<div class="muted">Saved trade. Keywords: ${esc(t.keywords.join(", "))} · also searches ${t.related.length} related categories when their listing uses a keyword. <a href="#" id="customize">Change the keywords or categories</a></div>`;
       $("#customize").onclick = e => { e.preventDefault(); api("/api/trade/suggest", { category_id: t.category_id }).then(d => {
         Object.assign(form, { mode: "category", catId: t.category_id, catName: d.name, roots: d.roots.join(", "), related: d.related, relChecked: new Set(t.related) });
         $("#trade").value = d.name; renderTradeBox(); estimateSoon(); }); };
@@ -164,8 +205,8 @@
     if (form.mode !== "category") { box.innerHTML = ""; return; }
     const saved = form.savedForCat || [];
     box.innerHTML = `<div class="grid2">
-      <div class="field"><label for="roots">Keyword ${tip("The shortest word that means this trade. It matches its endings too: roof matches roofs and roofing. Separate several with commas.")}</label>
-        <input type="text" id="roots" value="${esc(form.roots)}"><span class="muted" id="rx">${form.roots.trim() ? "Matches: " + esc(rxOf(form.roots)) : ""}</span>
+      <div class="field"><label for="roots">Keywords ${tip("Words people use for this trade, separated by commas. Plurals and endings match too: roofing also matches roof, roofs and roofer; lawyer matches lawyers.")}</label>
+        <input type="text" id="roots" value="${esc(form.roots)}">
         ${saved.length ? `<span class="muted">There's a saved trade for this category: <a href="#" id="useSaved">use ${esc(saved[0].label)}</a></span>` : ""}</div>
       <div class="field"><span class="flabel">Also search ${tip("Businesses in these categories are pulled only when their name or description uses the keyword. Their website then decides whether they do the work.")}</span>
         <div class="rel" id="rel">${form.related.length ? form.related.map(r => `<label><input type="checkbox" value="${esc(r.category_id)}" ${form.relChecked.has(r.category_id) ? "checked" : ""}> ${esc(r.category_name)} <small>${fmt(r.businesses)}</small></label>`).join("") : '<span class="muted">No related categories.</span>'}</div></div>
@@ -176,7 +217,6 @@
         const keep = new Set([...form.relChecked].filter(id => !form.related.some(r => r.category_id === id) || d.related.some(r => r.category_id === id)));
         form.related = d.related; d.related.forEach(r => { if (r.suggested && !form.related.some(x => x.category_id === r.category_id && !x.suggested)) keep.add(r.category_id); });
         form.relChecked = new Set([...keep].filter(id => d.related.some(r => r.category_id === id)));
-        $("#rx").textContent = d.term_regex ? "Matches: " + d.term_regex : "";
         $("#rel").innerHTML = form.related.map(r => `<label><input type="checkbox" value="${esc(r.category_id)}" ${form.relChecked.has(r.category_id) ? "checked" : ""}> ${esc(r.category_name)} <small>${fmt(r.businesses)}</small></label>`).join("") || '<span class="muted">No related categories.</span>';
         estimateSoon();
       }).catch(() => {}); }, 300); });
@@ -215,7 +255,7 @@
     const over = budget > d.cap_usd ? `<div class="err">Over the ${usd(d.cap_usd)} per-search cap.</div>` : "";
     $("#estBox").innerHTML = `<div class="est"><div class="row" style="justify-content:space-between"><div><div class="muted">${esc(d.trade)} · ${esc(d.location_label)}</div>
       <div class="total">${usd(d.low)} – ${usd(d.high)} <span class="muted" style="font-size:13px;font-weight:400">likely about ${usd(d.usd)} · about ${fmt(d.rows)} businesses</span></div></div></div>
-      <table>${d.lines.map(l => `<tr><td><b>${esc(l.stage)}</b></td><td>${l.usd ? `${usd(l.low)} – ${usd(l.high)}` : "free"}</td><td class="muted">${esc(l.detail)}</td></tr>`).join("")}</table>
+      <div class="elines">${d.lines.map(l => `<div class="eline"><div class="row" style="justify-content:space-between"><b>${esc(l.stage)}</b><span class="num">${l.usd ? `${usd(l.low)} – ${usd(l.high)}` : "free"}</span></div>${l.usd ? `<div class="muted">${esc(l.detail)}</div>` : ""}</div>`).join("")}</div>
       <div class="muted" style="margin-top:6px">${esc(d.note)}</div>${warn}${over}</div>`;
   }
 
@@ -249,23 +289,23 @@
     const box = $("#clist"); if (!box) return;
     const cs = APPSTATE.campaigns;
     if (!cs.length) { box.innerHTML = `<div class="muted">No campaigns yet.</div>`; return; }
-    box.innerHTML = `<table><thead><tr><th>Search</th><th>Status</th><th>Spent / budget</th><th>Results</th><th></th></tr></thead><tbody>${cs.map(c => {
+    box.innerHTML = `<table><thead><tr><th>Search</th><th>Status</th><th>Spent / budget</th><th>Businesses</th><th></th></tr></thead><tbody>${cs.map(c => {
       const pct = c.status === "done" ? 100 : Math.round((c.stage_n || 0) / 8 * 100);
       const prog = ["running", "queued"].includes(c.status) ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="muted">${esc(c.status === "queued" ? (c.queued_position ? `Waiting (#${c.queued_position} in line)` : "Waiting") : `${c.stage_n || 0}/8 ${c.stage || ""}`)}</div>` : "";
       const acts = [];
-      if (c.status === "done") acts.push(`<a class="btn primary" href="#/c/${esc(c.id)}/">Open results</a>`, `<button class="btn" data-rerun="${esc(c.id)}" title="Run the whole pipeline again on this campaign's saved data. Free: no paid calls.">Re-run free</button>`);
+      if (c.status === "done") acts.push(`<a class="btn primary" href="#/c/${esc(c.id)}/">Open results</a>`, `<button class="btn" data-rerun="${esc(c.id)}" data-tip="Runs the analysis again on the data this campaign already paid for, with the latest improvements. Free: no paid calls. Replaces the current results.">Re-run free</button>`);
       if (["running", "queued"].includes(c.status)) acts.push(`<button class="btn" data-stop="${esc(c.id)}">Stop</button>`);
       if (["stopped", "failed", "interrupted", "stopped_at_budget"].includes(c.status) && !c.imported) acts.push(`<button class="btn" data-resume="${esc(c.id)}">Resume</button>`);
       if (!c.imported) acts.push(`<button class="btn" data-log="${esc(c.id)}">${openLogs.has(c.id) ? "Hide log" : "Log"}</button>`);
       return `<tr><td><b>${esc(c.title)}</b><div class="muted">${esc((c.created || "").replace("T", " "))}</div></td>
         <td><span class="status ${esc(c.status)}">${esc(STATUS[c.status] || c.status)}</span>${prog}${c.error ? `<div class="err" style="max-width:320px">${esc(c.error)}</div>` : ""}</td>
         <td class="num">${usd(c.spent_usd)}${c.budget_usd ? ` / ${usd(c.budget_usd)}` : ""}</td>
-        <td class="num">${c.prospects != null ? `${fmt(c.prospects)} prospects<div class="muted">of ${fmt(c.pulled)} pulled</div>` : ""}</td>
+        <td class="num">${c.pulled != null ? `${fmt(c.pulled)} businesses${c.with_agency != null ? `<div class="muted">${fmt(c.with_agency)} with an agency</div>` : ""}` : ""}</td>
         <td><div class="row">${acts.join("")}</div>${openLogs.has(c.id) ? `<div class="logbox" id="log-${esc(c.id)}">Loading…</div>` : ""}</td></tr>`;
     }).join("")}</tbody></table>`;
     box.querySelectorAll("[data-stop]").forEach(b => b.onclick = () => api(`/api/campaigns/${b.dataset.stop}/stop`, {}).then(refresh).catch(e => alert(e.message)));
     box.querySelectorAll("[data-resume]").forEach(b => b.onclick = () => api(`/api/campaigns/${b.dataset.resume}/resume`, {}).then(refresh).catch(e => alert(e.message)));
-    box.querySelectorAll("[data-rerun]").forEach(b => b.onclick = () => api("/api/campaigns", { rerun_from: b.dataset.rerun, confirmed: true }).then(refresh).catch(e => alert(e.message)));
+    box.querySelectorAll("[data-rerun]").forEach(b => b.onclick = () => api(`/api/campaigns/${b.dataset.rerun}/rerun`, {}).then(refresh).catch(e => alert(e.message)));
     box.querySelectorAll("[data-log]").forEach(b => b.onclick = () => { const id = b.dataset.log; openLogs.has(id) ? openLogs.delete(id) : openLogs.add(id); campaignsList(); });
     openLogs.forEach(id => fetch(`/api/campaigns/${id}/log`, { credentials: "same-origin" }).then(r => r.text()).then(t => { const el = document.getElementById("log-" + id); if (el) { el.textContent = t || "(empty)"; el.scrollTop = el.scrollHeight; } }));
   }

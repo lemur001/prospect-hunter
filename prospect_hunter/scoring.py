@@ -128,3 +128,64 @@ def annotate(rows, prof, count_rows=None):
         r["agency_type"] = agency_type(r.get("agency", ""), r.get("agency_website", ""), prof.get("specialist_agency_regex"))
         r["agency_trade_clients_on_list"] = clients[r["agency"]] if r.get("agency") else ""
     return rows
+
+
+# ---------- weak presence: how poorly the website and Google profile are done (for poaching agency clients) ----------
+# Each signal adds its weight; the reasons are listed heaviest first. Only signals the data actually has are used.
+WEAK = {
+    "site_down": 2, "no_site": 2, "no_https": 1, "slow": 1, "no_analytics": 1, "no_ad_tracking": 1, "old_footer": 1,
+    "thin_trade": 1, "diy_builder": 1,
+    "few_reviews": 1, "low_rating": 1, "no_recent_review": 1, "few_photos": 1, "no_description": 1, "no_hours": 1,
+    "not_primary": 1, "unclaimed": 1,
+}
+
+
+def weak_presence(rows):
+    """Adds weak_score and weak_reasons to every row. 'Few reviews' is relative to this campaign's median."""
+    revs = sorted(int(num(r.get("reviews"))) for r in rows)
+    median = revs[len(revs) // 2] if revs else 0
+    for r in rows:
+        why = []
+        lvl = r.get("website_level") or ""
+        checked = r.get("trade_mentions_on_site", "") != ""
+        if not r.get("website"):
+            why.append(("no_site", "no website"))
+        elif lvl.startswith("Couldn't check: site down") or lvl.startswith("Couldn't check: broken"):
+            why.append(("site_down", "website down or broken link"))
+        if checked:
+            if r.get("https") == "no":
+                why.append(("no_https", "no HTTPS"))
+            if num(r.get("homepage_seconds")) > 3:
+                why.append(("slow", f"homepage {num(r.get('homepage_seconds')):.1f}s"))
+            if r.get("google_analytics") == "no":
+                why.append(("no_analytics", "no analytics"))
+            if r.get("google_ads_tag") == "no" and r.get("meta_pixel") == "no":
+                why.append(("no_ad_tracking", "no ad tracking"))
+            if r.get("copyright_year") and int(num(r.get("copyright_year"))) <= OUTDATED_YEAR:
+                why.append(("old_footer", f"footer {r.get('copyright_year')}"))
+            if lvl.startswith(("Light", "No mention", "Wrong sense")):
+                why.append(("thin_trade", "thin trade content"))
+            if r.get("site_builder") in DIY:
+                why.append(("diy_builder", f"{r.get('site_builder')} site"))
+        n = int(num(r.get("reviews")))
+        if median and n < median / 2:
+            why.append(("few_reviews", f"{n} reviews"))
+        if r.get("rating") not in ("", None) and num(r.get("rating")) < 4.3:
+            why.append(("low_rating", f"{num(r.get('rating')):.1f} stars"))
+        d = r.get("days_since_last_review")
+        if d not in ("", None) and int(num(d)) > 365:
+            why.append(("no_recent_review", f"last review {int(num(d)) // 30} mo"))
+        if "photos" in r and int(num(r.get("photos"))) < 10:
+            why.append(("few_photos", f"{int(num(r.get('photos')))} photos"))
+        if r.get("has_description") == "no":
+            why.append(("no_description", "no profile description"))
+        if r.get("has_hours") == "no":
+            why.append(("no_hours", "no hours"))
+        if r.get("_status") != "primary":
+            why.append(("not_primary", "trade not primary category"))
+        if r.get("claimed") == "no":
+            why.append(("unclaimed", "profile unclaimed"))
+        why.sort(key=lambda x: -WEAK[x[0]])
+        r["weak_score"] = sum(WEAK[k] for k, _ in why)
+        r["weak_reasons"] = " · ".join(t for _, t in why)
+    return rows

@@ -76,14 +76,17 @@ def estimate(prof, loc, criteria):
     k = CALIBRATION
     cat_rows = k["k_category"] * cats.get(prof.get("category_id"), 0) * share * rf
     rel_bc = sum(cats.get(c, 0) for c in prof.get("related_category_ids") or [])
-    rel_rows = k["k_related"] * rel_bc * share * rf
+    n_kw = len((prof.get("listing_text_likes") or [prof.get("listing_text_like")])[:3]) if prof.get("related_category_ids") else 0
+    # extra keywords mostly find the same businesses again; count each extra one as a third more
+    rel_rows = k["k_related"] * rel_bc * share * rf * (1 + 0.33 * max(0, n_kw - 1))
     per_req, per_row = listings.rates()
 
+    queries = (1 if prof.get("category_id") else 0) + n_kw
+
     def listing_cost(rows_a, rows_b):
-        pages = sum(max(1, math.ceil(r / 1000)) for r in (rows_a, rows_b) if r is not None)
+        pages = max(1, math.ceil(rows_a / 1000)) + (max(n_kw, math.ceil(rows_b / 1000)) if n_kw else 0)
         return pages * per_req + (rows_a + rows_b) * per_row
 
-    queries = (1 if prof.get("category_id") else 0) + (1 if prof.get("related_category_ids") else 0)
     rows = cat_rows + (rel_rows if prof.get("related_category_ids") else 0)
     out = {"rows": round(rows), "rows_low": round(rows * 0.5), "rows_high": round(rows * 2), "queries": queries,
            "location_share": round(share, 5), "lines": []}

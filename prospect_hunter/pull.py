@@ -31,10 +31,14 @@ def jobs(prof, loc, criteria):
         out.append(("category", {"categories": [prof["category_id"]], "filters": base}))
     elif prof.get("primary_category"):
         out.append(("primary", {"filters": [["category", "=", prof["primary_category"]], "and"] + base}))
-    if like and prof.get("related_category_ids"):
-        out.append(("related", {"categories": prof["related_category_ids"],
-                                "filters": [[["title", "ilike", f"%{like}%"], "or", ["description", "ilike", f"%{like}%"]],
-                                            "and", ["category", "<>", prof.get("primary_category", "")], "and"] + base}))
+    likes = prof.get("listing_text_likes") or ([like] if like else [])
+    if likes and prof.get("related_category_ids"):
+        # one query per keyword (the provider allows 8 conditions, so a query has room for one keyword's two)
+        for n, lk in enumerate(likes[:3]):
+            out.append(("related" if n == 0 else f"related{n + 1}", {
+                "categories": prof["related_category_ids"],
+                "filters": [[["title", "ilike", f"%{lk}%"], "or", ["description", "ilike", f"%{lk}%"]],
+                            "and", ["category", "<>", prof.get("primary_category", "")], "and"] + base}))
     for name, q in out:
         n = _conditions(q["filters"])
         if n > MAX_CONDITIONS:

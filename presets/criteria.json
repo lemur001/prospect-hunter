@@ -8,7 +8,8 @@
   "exclude_lead_gen": true,
   "exclude_franchises": false,
   "include_primary_category": true,
-  "registry_check": "check"
+  "registry_check": "check",
+  "label": "Growth: 10+ reviews, 4.0+ stars, reviewed in the last 2 years"
  },
  "wide-net": {
   "description": "5+ reviews, no rating or recency cut, lead-gen left out",
@@ -18,6 +19,7 @@
   "exclude_lead_gen": true,
   "exclude_franchises": false,
   "include_primary_category": true,
-  "registry_check": "off"
+  "registry_check": "off",
+  "label": "Wide net: 5+ reviews, no rating or recency cut"
  }
 }
