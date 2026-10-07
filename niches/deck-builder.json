@@ -51,7 +51,7 @@
  "listing_text_like": "deck",
  "term_regex": "\\bdeck(s|ing)?\\b",
  "exclude_before_regex": "\\b(roof|roofing|pool|concrete|cement|parking|boat|on|of|top|no|not|observation|without|fishing)\\s*[-/&]?\\s*$",
- "exclude_after_regex": "^\\s*[-/]?\\s*(wash|washing|clean|cleaning|stain|staining|seal|sealing|sealer|sealant|coating|coatings|paint|painting|refinish|refinishing|restoration|pressure|of cards)\\b",
+ "exclude_after_regex": "^\\s*[-/]?\\s*(of cards)\\b",
  "exclude_names_regex": "\\b(D\\.?\\s?R\\.? Horton|Lennar|Pulte|KB Home|Toll Brothers|Meritage|Taylor Morrison|Ryan Homes|NVR|Centex|Del Webb|M/I Homes|Richmond American|Century Communities|Ashton Woods|David Weekley|Shea Homes|Beazer|Tri Pointe|Mattamy|Stanley Martin|Dream Finders|Brookfield Residential|Starlight Homes|LGI Homes|Hovnanian|Smith Douglas|Drees|Fischer Homes|Holiday Builders|Express Homes)\\b",
  "specialist_agency_regex": "deck|fence|porch|patio|outdoor living",
  "franchise_names": [
@@ -77,5 +77,6 @@
   "americasfencestore.com"
  ],
  "lead_gen_industry_words": "deck porch",
- "trade_noun": "deck"
+ "trade_noun": "deck",
+ "confirmed_note": "2026-10-07: deck painting, staining, sealing, refinishing, washing and cleaning are deck services, no longer excluded."
 }

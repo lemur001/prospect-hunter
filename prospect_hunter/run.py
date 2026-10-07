@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import sys
 
-from . import agencies, clean, leadgen, location, merge, niche, pull, scoring
+from . import agencies, clean, confirm, leadgen, location, merge, niche, pull, scoring
 from .budget import Budget, BudgetExceeded
 from .providers import listings_dataforseo as listings
 from .providers import registry_apify as registry
@@ -164,9 +164,23 @@ def run(params, log=print):
     log("3/8 crawling websites (free)")
     _uv("prospect_hunter.crawl", run_dir, log, ["httpx"])
     crawl = jsonl_by(os.path.join(run_dir, "crawl.jsonl"))
-    # confirmed not in the trade (site read, no mention anywhere): out before review dates or the registry are bought
+    # Sites whose homepage showed no mention (or only an excluded sense) get a second, free look: the homepage again with
+    # the current trade profile, its menu links and its sitemaps. A hit updates the crawl result for every later stage.
     for r in rows:
         r["website_level"] = merge.website_level(r, crawl.get(r["website"]), prof)
+    recheck = [r for r in rows if r["website_level"] in (merge.LEVELS[2], merge.LEVELS[3])]
+    if recheck and not params.get("skip_recheck"):
+        found = confirm.run(recheck, prof, run_dir, log)
+        for r in recheck:
+            res, c = found.get(r["website"]), crawl.get(r["website"])
+            if c and confirm.offers_trade(res):
+                c["trade_mentions"] = max(int(c.get("trade_mentions") or 0), res["homepage_mentions"])
+                hit = (res["menu_hits"] + res["sitemap_hits"])[:1]
+                if hit and not c.get("trade_page"):
+                    c["trade_page"] = hit[0]
+                r["website_level"] = merge.website_level(r, c, prof)
+    # confirmed not in the trade (site read, no mention anywhere): out before review dates or the registry are bought
+    for r in rows:
         if merge.confirmed_off_trade(r):
             r["_drop"] = "website read, no mention of the trade there or on the Google profile, not the trade's category"
     newly = [r for r in rows if r.get("_drop")]

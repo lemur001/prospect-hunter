@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from prospect_hunter import clean, merge, niche  # noqa: E402
+from prospect_hunter import clean, confirm, merge, niche  # noqa: E402
 
 DECK = niche.get("deck-builder")
 
@@ -57,6 +57,31 @@ class OffTrade(unittest.TestCase):
                 {"trade_mentions": 0, "trade_mentions_raw": 4, "trade_page": "", "trade_in_title": False})
         self.assertFalse(r["_drop"])               # a whole word on the profile: it was pulled for a reason
         self.assertTrue(merge.confirmed_off_trade(r))  # ...but every mention is the excluded sense, and the site agrees
+
+
+class SecondLook(unittest.TestCase):
+    def test_deck_services_are_mentions(self):
+        """Deck painting, staining, sealing and refinishing are deck services, not a wrong sense."""
+        for text in ["fence and deck painting in League City, TX", "deck staining and sealing", "deck refinishing"]:
+            self.assertEqual(niche.term_hits(DECK, text), 1, text)
+        self.assertEqual(niche.term_hits(DECK, "pool deck resurfacing"), 0)
+
+    def test_css_class_is_never_a_mention(self):
+        page = ('<style>.deck-before{left:0}</style><div class="deck-before deck-after">'
+                '<script>var deck = 1;</script><p>Pavers and patios</p></div>')
+        self.assertEqual(confirm.page_evidence(page, "https://x.com/", DECK), (0, []))
+
+    def test_menu_link_counts(self):
+        page = '<nav><a href="/services/deck-refinishing-services/">Refinishing</a></nav><p>Interior painting</p>'
+        self.assertEqual(confirm.page_evidence(page, "https://x.com/", DECK)[1], ["https://x.com/services/deck-refinishing-services/"])
+
+    def test_sitemap_page_keeps_it(self):
+        """Painters Etcetera: nothing on the homepage, /deck-refinishing-services/ in the sitemap -> offers the trade."""
+        xml = "<urlset><url><loc>https://paintersetcetera.com/deck-refinishing-services/</loc></url><url><loc>https://paintersetcetera.com/about/</loc></url></urlset>"
+        hits = confirm.sitemap_hits(xml, DECK)
+        self.assertEqual(hits, ["https://paintersetcetera.com/deck-refinishing-services/"])
+        self.assertTrue(confirm.offers_trade({"homepage_mentions": 0, "menu_hits": [], "sitemap_hits": hits}))
+        self.assertEqual(confirm.sitemap_hits("<urlset><url><loc>https://p.com/pool-deck-resurfacing/</loc></url></urlset>", DECK), [])
 
 
 class NameKeeps(unittest.TestCase):
