@@ -74,9 +74,7 @@
   // ---------- home ----------
   const form = { mode: "", trade: null, catId: "", catName: "", roots: "", related: [], relChecked: new Set(),
     locType: "radius", place: "", miles: 25, state: "IL", testPage: false,
-    criteria: { min_reviews: 10, min_rating: "4.0", max_days_since_last_review: "730", registry_check: "off" } };
-  // The same time windows as the results view's "Last review" filter.
-  const WINDOWS = [["", "Don't check"], ["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["730", "2 years"], ["1095", "3 years"]];
+    criteria: { min_reviews: 10 } };
 
   function tradeBody() {
     if (form.mode === "saved") return { niche: form.trade.slug };
@@ -84,13 +82,8 @@
     return null;
   }
   function searchBody() {
-    const c = form.criteria, rating = String(c.min_rating ?? "").trim();
-    const crit = {
-      min_reviews: Number(c.min_reviews || 0),
-      min_rating: rating === "" ? null : Math.min(5, Math.max(0, Number(rating))),
-      max_days_since_last_review: c.max_days_since_last_review ? Number(c.max_days_since_last_review) : null,
-      registry_check: c.registry_check || "off",
-    };
+    // review dates and state records checks are always bought; they're filtered in the results
+    const crit = { min_reviews: Number(form.criteria.min_reviews || 0) };
     const loc = form.locType === "radius" ? { type: "radius", place: form.place, miles: Number(form.miles) } : form.locType === "state" ? { type: "state", state: form.state } : { type: "national" };
     return { trade: tradeBody(), location: loc, criteria: crit, max_pages: form.testPage ? 1 : undefined };
   }
@@ -100,7 +93,7 @@
     $("#root").className = "";
     $("#root").innerHTML = `<div class="page">
       <div class="card"><h2>New search</h2>
-        <p class="muted" style="margin:-6px 0 14px;font-size:13px">This search gathers a broad set of businesses. All the detailed filtering happens afterwards in the results, for free.</p>
+        <p class="muted" style="margin:-6px 0 14px;font-size:13px">This search gathers a broad set of businesses, including their latest review dates and, where it's unclear, a state business-records check. All the detailed filtering happens afterwards in the results, for free.</p>
         <div class="grid2">
           <div class="field" style="grid-column:1/-1"><label for="trade">Type of business ${tip("The Google Business Profile category to search, such as Roofing contractor, Dentist or Lawyer. Start typing and pick one from the list. Trades you've searched before show as saved.")}</label>
             <div class="ac" id="ac"><input type="text" id="trade" autocomplete="off" placeholder="Start typing: pool, roofing, plumber, accountant…" value="${esc(form.catName || (form.trade && form.trade.label) || "")}"><div class="menu-list" id="acList"></div></div></div>
@@ -109,12 +102,6 @@
             <div class="seg" id="locType">${[["radius", "Around a place"], ["state", "State"], ["national", "Nationwide"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${form.locType === v ? "on" : ""}">${l}</button>`).join("")}</div>
             <div id="locBox" class="row" style="margin-top:6px"></div></div>
           <div class="field"><label for="minrev">At least this many Google reviews ${tip("Businesses with fewer Google reviews than this are not collected at all. A lower number finds more businesses and costs more.")}</label><input type="number" id="minrev" min="0" step="1"></div>
-          <div class="field"><label for="recency">Look up when each business was last reviewed ${tip("Costs $0.00075 per business, the same price whatever window you pick. The window doesn't remove anyone; it's the same choice as the Last review filter in the results, which you can change there for free. Pick Don't check to skip the lookup and its cost.")}</label>
-            <select id="recency">${WINDOWS.map(([v, l]) => `<option value="${v}">${v ? "Yes · last " + l : l}</option>`).join("")}</select></div>
-          <div class="field" id="ratingField"><label for="minrating">Only look up review dates for ratings of at least ${tip("Free. It doesn't remove anyone. It only decides which businesses get their latest review date looked up (a paid lookup). Leave it blank to look up every business, or type anything from 1.0 to 5.0.")}</label>
-            <input type="number" id="minrating" min="0" max="5" step="0.1" placeholder="Any"></div>
-          <div class="field"><label for="registry">Verify unclear listings with state business records ${tip("Some listings look like they could be lead-generation fakes rather than real businesses. For those unclear ones only, we look the business name up in the state's official business registry. About $0.002 to $0.04 per lookup, usually a handful per search.")}</label>
-            <select id="registry"><option value="off">No</option><option value="check">Yes</option></select></div>
           <div class="field"><span class="flabel">Try a small sample first ${tip("Collects only the first 1,000 businesses from each Google search the tool makes. Good for trying a new type of business cheaply before running the full search.")}</span>
             <label class="row" style="font-weight:400"><input type="checkbox" id="testPage" ${form.testPage ? "checked" : ""}> First 1,000 businesses per search only</label></div>
         </div>
@@ -126,17 +113,9 @@
     bindForm(); renderTradeBox(); renderLoc(); fillCriteria(); campaignsList(); estimateSoon();
   }
 
-  function syncRating() {
-    const f = $("#ratingField"); if (f) f.style.display = $("#recency").value ? "" : "none";
-  }
-
   function fillCriteria() {
     const c = form.criteria;
     $("#minrev").value = c.min_reviews ?? 10;
-    $("#minrating").value = c.min_rating ?? "";
-    $("#recency").value = c.max_days_since_last_review ?? "";
-    $("#registry").value = c.registry_check || "off";
-    syncRating();
   }
 
   function bindForm() {
@@ -174,14 +153,9 @@
     document.addEventListener("click", e => { if (!e.target.closest("#ac")) ac.classList.remove("open"); });
 
     $("#locType").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; form.locType = b.dataset.v; $("#locType").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); renderLoc(); estimateSoon(); });
-    const crit = () => {
-      syncRating();
-      form.criteria = { min_reviews: $("#minrev").value, min_rating: $("#minrating").value,
-        max_days_since_last_review: $("#recency").value, registry_check: $("#registry").value };
-      estimateSoon();
-    };
-    ["#minrev", "#minrating", "#recency", "#registry"].forEach(s => $(s).addEventListener("change", crit));
-    ["#minrev", "#minrating"].forEach(s => $(s).addEventListener("input", crit));
+    const crit = () => { form.criteria = { min_reviews: $("#minrev").value }; estimateSoon(); };
+    $("#minrev").addEventListener("change", crit);
+    $("#minrev").addEventListener("input", crit);
     $("#testPage").onchange = e => { form.testPage = e.target.checked; estimateSoon(); };
     $("#launch").onclick = launch;
   }

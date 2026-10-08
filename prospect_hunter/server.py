@@ -220,6 +220,9 @@ def params_from(body):
     crit = {k: v for k, v in (body.get("criteria") or {}).items() if k in run_mod.CRITERIA_KEYS}
     crit.pop("service_area", None)   # a results filter, not a search setting
     crit["exclude_lead_gen"] = False   # lead gen is tagged, never left out at search time
+    # paid facts are always bought and filtered in the results: review dates for everyone, state records for unclear
+    # lead-gen listings
+    crit.update(min_rating=None, max_days_since_last_review=None, registry_check="check")
     params = {"location": loc, "criteria": crit}
     if body.get("max_pages"):
         params["max_pages"] = int(body["max_pages"])

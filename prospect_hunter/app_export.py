@@ -63,6 +63,9 @@ def row(r):
         "fetch_err": r.get("website_fetch_error") or "",
         "weak": int(r.get("weak_score") or 0), "weak_why": r.get("weak_reasons") or "",
         "photos": r.get("photos"),
+        "registry": {"registered": "Registered", "not registered": "Not registered",
+                     "no registry for state": "Couldn't verify"}.get(r.get("registry_result") or "", ""),
+        "registry_entity": r.get("registry_entity") or "",
         "has_agency": "Yes" if r.get("agency") and r.get("agency_confidence") in ("high", "medium")
                       and not (r.get("agency_type") or "").startswith("Site builder") else "No",
         "agency_conf": r.get("agency_confidence") or "", "agency_how": r.get("agency_identified_by") or "",

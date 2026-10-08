@@ -51,6 +51,8 @@ window.PHViewer = (function () {
       order: ["10+", "5 to 9", "2 to 4", "1", "0", "Not checked"] },
     { key: "lg", label: "Lead-gen screen", open: true, help: () => "Lead gen = listings the lead-gen screen flagged. Check by hand = some signs, not enough to say.",
       get: r => r.lg, order: ["Not flagged", "Check by hand", "Lead gen"] },
+    { key: "registry", label: "State records check", help: () => "Only for listings we couldn't tell are real businesses or lead-gen fakes: their name looked up in the state's business registry. Couldn't verify = no searchable registry for that state, or the lookup failed.",
+      get: r => r.registry || (r.lg === "Check by hand" ? "Not checked yet" : "Not needed"), order: ["Registered", "Not registered", "Couldn't verify", "Not checked yet", "Not needed"] },
     { key: "sab", label: "Service area", help: () => "Service-area businesses hide their street address on Google.", get: r => short(r.sab), order: ["Storefront", "Service-area"] },
     { key: "franchise", label: "Franchise location", get: r => r.franchise, order: ["No", "Yes"] },
     { key: "state", label: "State", get: r => r.state || "Unknown", searchable: true, alpha: true },
@@ -366,7 +368,7 @@ window.PHViewer = (function () {
           ${row("HTTPS", esc(r.https))}${row("Builder", esc(r.builder))}${row("Footer year", esc(r.copyright))}
           ${row("Google Ads tag", esc(r.ads))}${row("Meta pixel", esc(r.pixel))}${row("Analytics", esc(r.analytics))}${row("Social", esc(r.social))}</dl>
         ${r.franchise === "Yes" ? `<dl class="kv">${row("Franchise", "Yes")}</dl>` : ""}
-        ${r.lg !== "Not flagged" ? `<div class="section-t">Lead-gen screen</div><dl class="kv">${row("Flag", esc(r.lg))}${row("Evidence", esc(r.lg_ev))}</dl>` : ""}
+        ${r.lg !== "Not flagged" || r.registry ? `<div class="section-t">Lead-gen check</div><dl class="kv">${row("Flag", esc(r.lg))}${row("State records", r.registry ? esc(r.registry) + (r.registry_entity ? ` <span class="sub">(${esc(r.registry_entity)})</span>` : "") : "")}${row("Evidence", esc(r.lg_ev))}</dl>` : ""}
       </div>`;
     $("#drawer").classList.add("open"); $("#scrim").classList.add("show");
     $("#close").onclick = closeDrawer;

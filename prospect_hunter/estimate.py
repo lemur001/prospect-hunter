@@ -96,17 +96,15 @@ def estimate(prof, loc, criteria):
     lc = listing_cost(cat_rows, rel_rows if prof.get("related_category_ids") else 0)
     lines = [{"stage": "Business listings from Google", "usd": lc, "low": lc * 0.5, "high": lc * 2,
               "detail": f"About {rows:,.0f} businesses. ${per_req} per search request ({queries} requests) plus ${per_row} per business found."}]
-    if criteria.get("max_days_since_last_review") is not None:
-        n = rows * k["in_trade"] * (k["pass_rating_4"] if criteria.get("min_rating") else 1)
-        u = n * reviews_provider.rate()
-        rated = f" rated {criteria['min_rating']:.1f}+" if criteria.get("min_rating") else ""
-        lines.append({"stage": "Date of each business's latest review", "usd": u, "low": u * 0.5, "high": u * 2,
-                      "detail": f"About {n:,.0f} businesses{rated} that do this work, ${reviews_provider.rate()} each. "
-                                "Same price whatever time window you pick."})
-    if criteria.get("registry_check") in ("check", "flagged"):
-        u = rows * k["registry_share"] * k["registry_usd_each"]
-        lines.append({"stage": "State business records lookups", "usd": u, "low": u * 0.5, "high": u * 3,
-                      "detail": "Only for the few listings we can't tell are real businesses."})
+    n = rows * k["in_trade"]
+    u = n * reviews_provider.rate()
+    lines.append({"stage": "Date of each business's latest review", "usd": u, "low": u * 0.5, "high": u * 2,
+                  "detail": f"About {n:,.0f} businesses (every business that does this work), ${reviews_provider.rate()} each."})
+    nreg = rows * k["registry_share"]
+    u = nreg * k["registry_usd_each"]
+    lines.append({"stage": "State business records lookups", "usd": u, "low": u * 0.5, "high": u * 8,
+                  "detail": f"About {max(1, round(nreg)):,} lookups, only for listings we can't tell are real businesses. "
+                            "Some states have no searchable registry; those listings are marked couldn't verify."})
     lines.append({"stage": "Website checks, lead-gen check, agency detection", "usd": 0, "low": 0, "high": 0, "detail": "Free."})
     out["lines"] = [{**x, "usd": round(x["usd"], 2), "low": round(x["low"], 2), "high": round(x["high"], 2)} for x in lines]
     out["usd"] = round(sum(x["usd"] for x in lines), 2)

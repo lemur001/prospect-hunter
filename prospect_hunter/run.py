@@ -189,15 +189,12 @@ def run(params, log=print):
                 "city", "state", "google_maps_url", "place_id"])
     items = {pid: it for pid, it in items.items() if pid in {r["place_id"] for r in rows}}
 
-    # 4. review recency (paid) only when a recency criterion is set, only for rows passing min_rating
+    # 4. review dates (paid): always, for every business still in the results. Recency and rating are filtered in the
+    # results view, never at search time ("anything we have to pay to find out, always pull it").
     recent = {}
-    if criteria.get("max_days_since_last_review") is not None:
+    if True:
         log("4/8 review dates")
-        # only rows something says sell the trade, and only if they pass the rating cut: never pay for a row we'd hide
-        for r in rows:
-            r["website_level"] = merge.website_level(r, crawl.get(r["website"]), prof)
-        cids = [str(r["cid"]) for r in rows if r["cid"] and merge.passes_rating(r, criteria) and merge.trade_evidence(r)
-                and r.get("excluded_by_name_rule") != "yes"]
+        cids = [str(r["cid"]) for r in rows if r["cid"]]
         if offline:
             cids = [c for c in cids if c in jsonl_by(os.path.join(run_dir, "reviews.jsonl"), "cid")]
         try:
@@ -208,8 +205,6 @@ def run(params, log=print):
         recent = jsonl_by(os.path.join(run_dir, "reviews.jsonl"), "cid")
         if pending:
             log(f"  {pending} review lookups still pending; re-run later to collect them (no extra charge)")
-    else:
-        log("4/8 review dates: skipped (no recency criterion)")
 
     # 5. lead-gen screen (free)
     log("5/8 lead-gen screen")
@@ -235,10 +230,9 @@ def run(params, log=print):
         est = registry_router.worst_case({st: [r["name"] for r in rs] for st, rs in by_state.items()})
         log(f"5b registry: {len(cands)} listings to decide, {sum(len(v) for v in by_state.values())} in covered states, "
             f"worst case ${est:.3f}")
-        if est > budget.remaining:
-            log(f"  registry: skipped (needs ~${est:.3f}, budget left ${budget.remaining:.3f}); "
-                "those listings stay 'check by hand'")
-            summary_registry = {"skipped": True, "needed_usd": round(est, 3), "listings": sum(len(v) for v in by_state.values())}
+        if est > budget.remaining:  # pause for an OK rather than skip: the check is always wanted
+            return {**base, "status": "stopped_at_budget", "stage": "registry",
+                    "detail": f"state records lookups need up to ${est:.3f}, ${budget.remaining:.3f} left", "spent_usd": budget.spent}
         else:
             decided = registry_router.decide({st: [r["name"] for r in rs] for st, rs in by_state.items()}, budget, log)
             results = {r["place_id"]: decided[(r["state"], r["name"])] for rs in by_state.values() for r in rs}
@@ -272,8 +266,9 @@ def run(params, log=print):
     merge.enrich(rows, crawl, recent, decisions, agency_map, prof)
     for r in rows:
         x = reg.get(r["place_id"]) or {}
-        r["registry_result"] = {"registered": "registered", "not_found": "not registered",
-                                "unsupported": "no registry for state"}.get(x.get("result"), "")
+        r["registry_result"] = {"registered": "registered", "not_found": "not registered", "unsupported": "no registry for state",
+                                "failed": "no registry for state", "inconclusive": "no registry for state",
+                                "error": "no registry for state"}.get(x.get("result"), "")
         r["registry_entity"] = (x.get("match") or {}).get("entityName", "")
     keep, cuts = merge.apply(rows, criteria)
     scoring.annotate(rows, prof, count_rows=rows)  # agency type and client counts (whole search)
