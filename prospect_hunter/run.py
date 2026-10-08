@@ -122,7 +122,7 @@ def run(params, log=print):
                      f"${registry.settings()['search']} per search + ${registry.settings()['result']} per result "
                      f"(capped at {registry.settings()['max_results']}), 1-2 searches per name; {len(registry.settings()['states'])} states covered, "
                      f"others skipped free" if criteria.get("registry_check") in ("check", "flagged") else "off"),
-        "everything else": "free (website crawl, lead-gen screen, agencies, scoring, workbook)",
+        "everything else": "free (website checks, lead-gen check, agency detection, workbook)",
     }
     base = {"run": name, "run_dir": run_dir, "niche": prof["slug"], "location": loc, "criteria": criteria,
             "estimate": estimate, "budget_usd": params.get("budget_usd", 0)}
@@ -262,7 +262,7 @@ def run(params, log=print):
     dump(os.path.join(run_dir, "agencies.json"), groups)
 
     # 7. merge, criteria, score
-    log("7/8 merging and scoring")
+    log("7/8 agencies and weak presence")
     merge.enrich(rows, crawl, recent, decisions, agency_map, prof)
     for r in rows:
         x = reg.get(r["place_id"]) or {}
