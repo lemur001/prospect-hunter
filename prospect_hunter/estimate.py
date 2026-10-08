@@ -19,7 +19,7 @@ from .providers import reviews_dataforseo as reviews_provider
 from .util import ROOT, load
 
 CALIBRATION = {"k_category": 0.0851, "k_related": 0.00112, "in_trade": 0.94, "pass_rating_4": 0.93,
-               "registry_share": 0.03, "registry_usd_each": 0.006, "source": "deck-builder national pull, 2026-09-27"}
+               "registry_share": 0.03, "registry_usd_each": 0.015, "source": "deck-builder national pull, 2026-09-27"}
 DENSITY = os.path.join(ROOT, "cache", "density.json")
 DENSITY_RUN = os.path.join(ROOT, "runs", "deck-builder-national-10rev", "all_rows.json")
 
@@ -102,7 +102,7 @@ def estimate(prof, loc, criteria):
                   "detail": f"About {n:,.0f} businesses (every business that does this work), ${reviews_provider.rate()} each."})
     nreg = rows * k["registry_share"]
     u = nreg * k["registry_usd_each"]
-    lines.append({"stage": "State business records lookups", "usd": u, "low": u * 0.5, "high": u * 8,
+    lines.append({"stage": "State business records lookups", "usd": u, "low": u * 0.5, "high": u * 3,
                   "detail": f"About {max(1, round(nreg)):,} lookups, only for listings we can't tell are real businesses. "
                             "Some states have no searchable registry; those listings are marked couldn't verify."})
     lines.append({"stage": "Website checks, lead-gen check, agency detection", "usd": 0, "low": 0, "high": 0, "detail": "Free."})

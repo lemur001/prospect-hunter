@@ -19,7 +19,8 @@
   "registry2_record": 0.005,
   "registry2_record_extended": 0.04,
   "registry2_start": 5e-05,
-  "registry3_result": 0.0085
+  "registry3_result": 0.0085,
+  "registry_typical_per_name": 0.015
  },
  "lead_gen_hunter_path": "~/lead-gen-hunter",
  "shared_dir": "~/shared/prospect-hunter",

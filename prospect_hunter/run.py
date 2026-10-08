@@ -217,7 +217,7 @@ def run(params, log=print):
     # 5b. business registry as the tie-breaker (paid, budget-gated, cached across runs)
     reg = {}
     mode = criteria.get("registry_check")
-    if offline and mode in ("check", "flagged"):
+    if offline and mode in ("check", "flagged") and not params.get("registry_live"):
         log("5b registry: skipped (offline: no paid lookups)")
         mode = "off"
     if mode in ("check", "flagged"):
@@ -227,14 +227,19 @@ def run(params, log=print):
         for r in cands:
             if registry_router.order(r["state"]):
                 by_state.setdefault(r["state"], []).append(r)
-        est = registry_router.worst_case({st: [r["name"] for r in rs] for st, rs in by_state.items()})
+        names = {st: [r["name"] for r in rs] for st, rs in by_state.items()}
+        est = registry_router.typical(names)
         log(f"5b registry: {len(cands)} listings to decide, {sum(len(v) for v in by_state.values())} in covered states, "
-            f"worst case ${est:.3f}")
+            f"usually about ${est:.2f} (ceiling ${registry_router.worst_case(names):.2f})")
         if est > budget.remaining:  # pause for an OK rather than skip: the check is always wanted
             return {**base, "status": "stopped_at_budget", "stage": "registry",
-                    "detail": f"state records lookups need up to ${est:.3f}, ${budget.remaining:.3f} left", "spent_usd": budget.spent}
+                    "detail": f"state records lookups usually need about ${est:.2f}, ${budget.remaining:.2f} left",
+                    "spent_usd": budget.spent}
         else:
-            decided = registry_router.decide({st: [r["name"] for r in rs] for st, rs in by_state.items()}, budget, log)
+            try:
+                decided = registry_router.decide(names, budget, log)
+            except BudgetExceeded as e:  # a single call would have crossed the limit: pause, keep what's done (cached)
+                return {**base, "status": "stopped_at_budget", "stage": "registry", "detail": str(e), "spent_usd": budget.spent}
             results = {r["place_id"]: decided[(r["state"], r["name"])] for rs in by_state.values() for r in rs}
             for r in cands:
                 res = results.get(r["place_id"]) or {"result": "unsupported", "state": r["state"]}

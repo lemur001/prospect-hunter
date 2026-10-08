@@ -52,6 +52,14 @@ def order(state):
     return [x for x in pref + ("registry3",) if PROVIDERS[x].supported(state)]
 
 
+def typical(names_by_state):
+    """What a lookup round usually costs: most names resolve on the first search and misses are free (measured about
+    1.4 cents a name in the 2026-10-03 coverage test), plus one daily canary per state. Used to decide whether to start;
+    every paid call still checks the remaining budget for its own worst case before it spends."""
+    per = float(config().get("rates_usd", {}).get("registry_typical_per_name", 0.015))
+    return sum(len(n) for n in names_by_state.values()) * per + 0.01 * len(names_by_state)
+
+
 def worst_case(names_by_state):
     """Upper bound across both providers (canaries included)."""
     total = 0.0
@@ -65,10 +73,20 @@ def worst_case(names_by_state):
     return total
 
 
-def decide(names_by_state, budget, log=print):
-    """{(state, name): result}. Uses the first provider in order() whose canary passes."""
+def decide(names_by_state, budget, log=print, workers=8):
+    """{(state, name): result}. Uses the first provider in order() whose canary passes. States run in parallel (each is
+    its own lookup job, so it's no cheaper one at a time); the shared Budget reserves each call's cost before it runs."""
+    from concurrent.futures import ThreadPoolExecutor
     out = {}
-    for st, names in names_by_state.items():
+    with ThreadPoolExecutor(max(1, min(workers, len(names_by_state)))) as ex:
+        for part in ex.map(lambda item: _decide_state(item[0], item[1], budget, log), list(names_by_state.items())):
+            out.update(part)
+    return out
+
+
+def _decide_state(st, names, budget, log):
+    out = {}
+    if True:
         res = {n: {"result": "unsupported", "state": st} for n in names}
         for prov in order(st):
             if not canary_ok(prov, st, budget):
