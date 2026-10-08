@@ -62,9 +62,9 @@ window.PHViewer = (function () {
     { key: "phone", label: "Phone", get: r => r.phone ? "Has phone" : "No phone", order: ["Has phone", "No phone"] },
     { key: "has_agency", label: "Agency found", help: () => "From a footer credit, an agency platform's code, or tracking IDs shared with the agency's other clients.",
       get: r => r.has_agency, order: ["Yes", "No"] },
-    { key: "weak", label: "Weak presence score", help: () => "Points for a weak website (down, no HTTPS, slow, no analytics, no ad tracking, old footer, thin trade content, DIY builder) and a weak Google profile (few reviews for this campaign, under 4.3 stars, no review in a year, under 10 photos, no description, no hours, trade not primary, unclaimed).",
+    { key: "weak", label: "Weak presence score", help: () => "Points for a weak website (down, no HTTPS, slow, no analytics, no ad tracking, old footer, thin trade content, DIY builder) and a weak Google profile (few reviews for this search, under 4.3 stars, no review in a year, under 10 photos, no description, no hours, trade not primary, unclaimed).",
       get: r => r.weak >= 8 ? "8+" : String(r.weak), order: ["8+", "7", "6", "5", "4", "3", "2", "1", "0"] },
-    { key: "agency_size", label: "Agency's clients in this campaign", get: r => !r.agency ? "No agency identified" : r.agency_clients <= 2 ? "1 to 2" : r.agency_clients <= 9 ? "3 to 9" : "10+",
+    { key: "agency_size", label: "Agency's clients in this search", get: r => !r.agency ? "No agency identified" : r.agency_clients <= 2 ? "1 to 2" : r.agency_clients <= 9 ? "3 to 9" : "10+",
       order: ["1 to 2", "3 to 9", "10+", "No agency identified"] },
     { key: "agency", label: "Agency", get: r => r.agency || "(none identified)", searchable: true, sortByCount: true },
     { key: "ads", label: "Google Ads tag on site", get: r => r.ads, order: ["Yes", "No", "Not checked"] },
@@ -88,7 +88,7 @@ window.PHViewer = (function () {
       on: f => same(f.lg, LG_ONLY), set: (f, on) => { on ? f.lg = LG_ONLY.slice() : delete f.lg; } },
     { key: "agency", label: "Has an agency", tip: "An agency was identified from a footer credit, an agency platform's code, or tracking IDs shared with its other clients.",
       on: f => same(f.has_agency, ["Yes"]), set: (f, on) => { on ? f.has_agency = ["Yes"] : delete f.has_agency; } },
-    { key: "weak", label: "Weak agency work", tip: () => `Has an agency, and a weak presence score of ${state.weakMin} or more. One point each: no HTTPS, homepage over 3s, no analytics, no ad tracking, footer year 2023 or older, thin trade content, DIY site builder, under half this campaign's median reviews, under 4.3 stars, no review in a year, under 10 photos, no profile description, no hours, trade not the primary category, unclaimed profile. Two points: no website, or site down or a broken link.`,
+    { key: "weak", label: "Weak agency work", tip: () => `Has an agency, and a weak presence score of ${state.weakMin} or more. One point each: no HTTPS, homepage over 3s, no analytics, no ad tracking, footer year 2023 or older, thin trade content, DIY site builder, under half the median review count in this search, under 4.3 stars, no review in a year, under 10 photos, no profile description, no hours, trade not the primary category, unclaimed profile. Two points: no website, or site down or a broken link.`,
       on: f => same(f.has_agency, ["Yes"]) && same(f.weak, weakOpts(state.weakMin)),
       set: (f, on) => { if (on) { f.has_agency = ["Yes"]; f.weak = weakOpts(state.weakMin); } else delete f.weak; } },
   ];
@@ -239,7 +239,7 @@ window.PHViewer = (function () {
       for (const v of vals) parts.push(`<span class="chip">${esc(f.label)}: <b>${esc(v)}</b><button data-key="${f.key}" data-val="${esc(v)}" title="Remove">×</button></span>`);
     }
     if (state.q) parts.push(`<span class="chip">Search: <b>${esc(state.q)}</b><button data-q="1" title="Remove">×</button></span>`);
-    $("#chips").innerHTML = parts.length ? parts.join("") : `<span class="hint">No filters: everything this campaign pulled. Lead-gen listings are tagged.</span>`;
+    $("#chips").innerHTML = parts.length ? parts.join("") : `<span class="hint">No filters: everything this search found. Lead-gen listings are tagged.</span>`;
   }
 
   function renderFunnel() {
@@ -283,7 +283,7 @@ window.PHViewer = (function () {
       case "reviews": return `<span class="num">${fmt(r.reviews)}</span>`;
       case "last": return r.days === null ? `<span class="sub">Not checked</span>` : `<span class="num">${ago(r.days)}</span><div class="sub num">${r.r12 >= 10 ? "10+" : r.r12} in 12 mo</div>`;
       case "trade": return lvlTag(r.web);
-      case "agency": return r.has_agency === "Yes" ? `<div class="ell" title="${esc(r.agency)}">${esc(r.agency)}</div><div class="sub">${r.agency_clients} in this campaign</div>` : r.agency ? `<div class="ell sub" title="${esc(r.agency_how)}">${esc(r.agency)} (unsure)</div>` : `<span class="sub">None found</span>`;
+      case "agency": return r.has_agency === "Yes" ? `<div class="ell" title="${esc(r.agency)}">${esc(r.agency)}</div><div class="sub">${r.agency_clients} in this search</div>` : r.agency ? `<div class="ell sub" title="${esc(r.agency_how)}">${esc(r.agency)} (unsure)</div>` : `<span class="sub">None found</span>`;
       case "contact": return `<div class="num">${esc(r.phone)}</div><div class="sub ell" title="${esc(r.email)}">${esc(r.email)}</div>`;
       case "weak": return r.weak ? `<b class="num">${r.weak}</b> <span class="sub wrap">${esc(r.weak_why.split(" · ").slice(0, 3).join(" · "))}</span>` : `<span class="sub">0</span>`;
     }
@@ -346,7 +346,7 @@ window.PHViewer = (function () {
       <div class="body">
         <div class="whybox"><b>Weak presence ${r.weak}</b>${r.weak_why ? ": " + esc(r.weak_why) : ": nothing weak found"}</div>
         <div class="section-t">Agency and weak presence</div><dl class="kv">
-          ${row("Agency", r.agency ? esc(r.agency) + ` <span class="sub">(${r.agency_clients} in this campaign${r.has_agency === "Yes" ? "" : ", unsure"})</span>` : "None found")}
+          ${row("Agency", r.agency ? esc(r.agency) + ` <span class="sub">(${r.agency_clients} in this search${r.has_agency === "Yes" ? "" : ", unsure"})</span>` : "None found")}
           ${row("How we know", esc(r.agency_how))}${row("Agency site", r.agency_site ? link("https://" + r.agency_site, r.agency_site) : "")}
           ${row("Photos on profile", r.photos)}</dl>
         <div class="section-t">Contact</div><dl class="kv">
@@ -387,7 +387,7 @@ window.PHViewer = (function () {
   }
 
   function saveList() {
-    const name = (prompt("Name this list (it saves these filters for this run, in this browser):", state.list || "") || "").trim();
+    const name = (prompt("Name this list (it saves these filters for this search, in this browser):", state.list || "") || "").trim();
     if (!name) return;
     const all = loadSaved();
     const lists = (all[state.run] || []).filter(l => l.name !== name);
@@ -507,7 +507,7 @@ window.PHViewer = (function () {
       readHash(enc);
       state.run = id; state.inspect = null; state.limit = PAGE;
       shell(); render();
-    }).catch(() => { $("#root").className = ""; $("#root").innerHTML = `<div class="page"><div class="card">This campaign has no results yet. <a href="#/">Back to campaigns</a></div></div>`; });
+    }).catch(() => { $("#root").className = ""; $("#root").innerHTML = `<div class="page"><div class="card">This search has no results yet. <a href="#/">Back to searches</a></div></div>`; });
   }
 
   return { open, meta: () => META };

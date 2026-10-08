@@ -128,13 +128,28 @@ KEYWORDS = {
     "bathroom_remodeler": ["bathroom", "bath"], "kitchen_remodeler": ["kitchen"], "window_installation_service": ["window"],
     "garage_door_supplier": ["garage door"], "garage_door_repair_service": ["garage door"],
 }
+# Related categories people in a trade often file under, curated for common verticals: (pre-checked, offered unticked).
+# These bypass the keyword-in-the-category-name match (Kitchen remodeler is where many bathroom remodelers are filed).
+RELATED = {
+    "bathroom_remodeler": (["kitchen_remodeler"], ["plumber", "tile_contractor", "flooring_contractor"]),
+    "kitchen_remodeler": (["bathroom_remodeler"], ["cabinet_maker", "countertop_contractor", "plumber", "flooring_contractor"]),
+    "roofing_contractor": ([], ["gutter_service", "siding_contractor"]),
+    "deck_builder": ([], ["fence_contractor", "carport_and_pergola_builder", "landscaper", "patio_enclosure_supplier"]),
+    "fence_contractor": ([], ["deck_builder", "landscaper"]),
+    "hvac_contractor": ([], ["plumber", "electrician"]),
+    "plumber": ([], ["hvac_contractor"]),
+    "landscaper": ([], ["landscape_designer", "lawn_care_service", "tree_service"]),
+    "painter": ([], ["dry_wall_contractor", "deck_builder"]),
+}
+
 # Verticals, so a related category from another vertical isn't pre-checked (real_estate_attorney for a realtor search).
 VERTICALS = [("insurance", r"insurance"), ("legal", r"lawyer|attorney|law_firm|legal"),
              ("dental", r"dent|orthodont|periodont"), ("real_estate", r"real_estate|realtor"), ("auto", r"auto_|car_|mechanic"),
              ("medical", r"medical|clinic|doctor|physician|chiropract|spa")]
 NOT_A_CLIENT = re.compile(r"association|school|college|university|academy|lessons|training|supplier|supply|store|"
                           r"wholesaler|manufacturer|factory|government|museum|club|society|union|organization|"
-                          r"library|salon|_court|hall$|park$|^public_|_public_|thermal|^foot_|^outdoor_bath|^super_public")
+                          r"library|salon|_court|hall$|park$|^public_|_public_|thermal|^foot_|^outdoor_bath|^super_public|soup_kitchen|"
+                          r"shared_use|commercial_kitchen")
 # Trailing words that say nothing about the trade, and head words too generic to search on their own.
 # Words that say what kind of business, not what trade: dropped so the distinctive word is left
 # ('bathroom_remodeler' -> bathroom, 'garage_door_repair_service' -> garage door, 'window_installation_service' -> window).
@@ -242,7 +257,8 @@ def suggest_related(category_id, roots, cats=None):
     counts = {c["category_name"]: c.get("business_count") or 0 for c in cats}
     pats = [re.compile(r"(?:^|_)" + _id_pattern(r) + r"(?:$|_)") for r in roots if r.strip()]
     mine = vertical(category_id)
-    out = [cid for cid in counts if cid != category_id and any(p.search(cid) for p in pats) and not NOT_A_CLIENT.search(cid)]
+    out = [cid for cid in counts if cid != category_id and any(p.search(cid) for p in pats) and not NOT_A_CLIENT.search(cid)
+           and counts[cid] >= 500]  # tiny categories are mostly mislabels
     out = sorted(out, key=lambda c: (not TRADEY.search(c), -counts[c]))[:20]
     general = [c for c in GENERAL_CONTRACTOR_IDS if c not in out and c != category_id] \
         if CONTRACTOR_HINT.search(category_id) and mine is None else []
@@ -251,6 +267,11 @@ def suggest_related(category_id, roots, cats=None):
              "suggested": c in general or (bool(TRADEY.search(c)) and vertical(c) in (None, mine)
                                            and not (set(c.split("_")) & ACTIVITY) - mine_acts)}
             for c in out + general]
+    on, off = RELATED.get(category_id, ([], []))
+    curated_rows = [{"category_id": c, "category_name": display_name(c), "businesses": counts.get(c, 0), "suggested": c in on}
+                    for c in on + off if c in counts and c != category_id]
+    have = {r["category_id"] for r in curated_rows}
+    rows = curated_rows + [r for r in rows if r["category_id"] not in have]
     # pre-checked first; a few unticked options after them
     return [r for r in rows if r["suggested"]] + [r for r in rows if not r["suggested"]][:8]
 

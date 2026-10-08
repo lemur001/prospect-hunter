@@ -75,6 +75,15 @@ class Keywords(unittest.TestCase):
         rel = {r["category_id"] for r in niche.suggest_related("hvac_contractor", niche.suggest_roots("hvac_contractor"))}
         self.assertNotIn("metal_heat_treating_service", rel)
 
+    def test_curated_related(self):
+        rel = {r["category_id"]: r["suggested"] for r in niche.suggest_related("bathroom_remodeler", niche.suggest_roots("bathroom_remodeler"))}
+        self.assertTrue(rel["kitchen_remodeler"])
+        for c in ("plumber", "tile_contractor", "flooring_contractor"):
+            self.assertFalse(rel[c], c)
+        self.assertNotIn("bathroom_supply_store", rel)
+        rel = {r["category_id"]: r["suggested"] for r in niche.suggest_related("kitchen_remodeler", niche.suggest_roots("kitchen_remodeler"))}
+        self.assertTrue(rel["bathroom_remodeler"])
+
     def test_other_activities_not_prechecked(self):
         rel = {r["category_id"]: r for r in niche.suggest_related("window_installation_service", ["window"])}
         self.assertFalse(rel["window_cleaning_service"]["suggested"])

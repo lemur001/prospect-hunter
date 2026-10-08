@@ -66,7 +66,7 @@
   function header(current) {
     const done = APPSTATE.campaigns.filter(c => c.status === "done");
     $("#hdr").innerHTML = `<div class="hdr"><a class="brand" href="#/" style="text-decoration:none;color:inherit">Prospect Hunter</a><span class="grow"></span>
-      ${done.length ? `<select id="pick" aria-label="Open a campaign"><option value="">Open a campaign…</option>${done.map(c => `<option value="${esc(c.id)}" ${c.id === current ? "selected" : ""}>${esc(c.title)}${c.pulled ? ` (${fmt(c.pulled)})` : ""}</option>`).join("")}</select>` : ""}
+      ${done.length ? `<select id="pick" aria-label="Open a search"><option value="">Open a search…</option>${done.map(c => `<option value="${esc(c.id)}" ${c.id === current ? "selected" : ""}>${esc(c.title)}${c.pulled ? ` (${fmt(c.pulled)})` : ""}</option>`).join("")}</select>` : ""}
       <a class="btn ${current ? "" : "primary"}" href="#/">New search</a></div>`;
     const p = $("#pick"); if (p) p.onchange = e => { if (e.target.value) location.hash = `#/c/${e.target.value}/`; };
   }
@@ -108,11 +108,11 @@
           <div class="field"><span class="flabel">Where ${tip("A distance around a city or address, a whole state, or the whole country (lower 48 states and DC).")}</span>
             <div class="seg" id="locType">${[["radius", "Around a place"], ["state", "State"], ["national", "Nationwide"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${form.locType === v ? "on" : ""}">${l}</button>`).join("")}</div>
             <div id="locBox" class="row" style="margin-top:6px"></div></div>
-          <div class="field"><label for="minrev">Fewest Google reviews ${tip("Businesses with fewer Google reviews than this are not collected at all. A lower number finds more businesses and costs more.")}</label><input type="number" id="minrev" min="0" step="1"></div>
-          <div class="field"><label for="minrating">Only look up review dates for ratings of at least ${tip("Free. It doesn't remove anyone. It only decides which businesses get their latest review date looked up (a paid lookup). Leave it blank to look up every business, or type anything from 1.0 to 5.0.")}</label>
-            <input type="number" id="minrating" min="0" max="5" step="0.1" placeholder="Any"></div>
+          <div class="field"><label for="minrev">At least this many Google reviews ${tip("Businesses with fewer Google reviews than this are not collected at all. A lower number finds more businesses and costs more.")}</label><input type="number" id="minrev" min="0" step="1"></div>
           <div class="field"><label for="recency">Look up when each business was last reviewed ${tip("Costs $0.00075 per business, the same price whatever window you pick. The window doesn't remove anyone; it's the same choice as the Last review filter in the results, which you can change there for free. Pick Don't check to skip the lookup and its cost.")}</label>
             <select id="recency">${WINDOWS.map(([v, l]) => `<option value="${v}">${v ? "Yes · last " + l : l}</option>`).join("")}</select></div>
+          <div class="field" id="ratingField"><label for="minrating">Only look up review dates for ratings of at least ${tip("Free. It doesn't remove anyone. It only decides which businesses get their latest review date looked up (a paid lookup). Leave it blank to look up every business, or type anything from 1.0 to 5.0.")}</label>
+            <input type="number" id="minrating" min="0" max="5" step="0.1" placeholder="Any"></div>
           <div class="field"><label for="registry">Verify unclear listings with state business records ${tip("Some listings look like they could be lead-generation fakes rather than real businesses. For those unclear ones only, we look the business name up in the state's official business registry. About $0.002 to $0.04 per lookup, usually a handful per search.")}</label>
             <select id="registry"><option value="off">No</option><option value="check">Yes</option></select></div>
           <div class="field"><span class="flabel">Try a small sample first ${tip("Collects only the first 1,000 businesses from each Google search the tool makes. Good for trying a new type of business cheaply before running the full search.")}</span>
@@ -126,12 +126,17 @@
     bindForm(); renderTradeBox(); renderLoc(); fillCriteria(); campaignsList(); estimateSoon();
   }
 
+  function syncRating() {
+    const f = $("#ratingField"); if (f) f.style.display = $("#recency").value ? "" : "none";
+  }
+
   function fillCriteria() {
     const c = form.criteria;
     $("#minrev").value = c.min_reviews ?? 10;
     $("#minrating").value = c.min_rating ?? "";
     $("#recency").value = c.max_days_since_last_review ?? "";
     $("#registry").value = c.registry_check || "off";
+    syncRating();
   }
 
   function bindForm() {
@@ -170,6 +175,7 @@
 
     $("#locType").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; form.locType = b.dataset.v; $("#locType").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); renderLoc(); estimateSoon(); });
     const crit = () => {
+      syncRating();
       form.criteria = { min_reviews: $("#minrev").value, min_rating: $("#minrating").value,
         max_days_since_last_review: $("#recency").value, registry_check: $("#registry").value };
       estimateSoon();
@@ -196,6 +202,7 @@
     box.innerHTML = `<div class="grid2">
       <div class="field"><label for="roots">Words that describe this work ${tip("Short words people use for this kind of business, separated by commas. A business filed under a different Google category is only included if its Google profile uses one of these words, and its website is checked to confirm. Plurals and endings count too: roofing also matches roof, roofs and roofer.")}</label>
         <input type="text" id="roots" value="${esc(form.roots)}">
+        <span class="muted">Separate words with commas. Example for roofers: roofing, roofer. Keep them short and specific; a broad word like "remodeler" would pull in businesses that don't do this work.</span>
         ${saved.length ? `<span class="muted">There's a saved trade for this category: <a href="#" id="useSaved">use ${esc(saved[0].label)}</a></span>` : ""}</div>
       <div class="field"><span class="flabel">Also look in these related categories ${tip("Many businesses that do this work are filed under a broader Google category, such as General contractor. Businesses in the ticked categories are included only if their Google name, description or services use one of your words. The number is how many businesses Google has in that category worldwide; most won't match your words.")}</span>
         <div class="rel" id="rel">${form.related.length ? form.related.map(r => `<label><input type="checkbox" value="${esc(r.category_id)}" ${form.relChecked.has(r.category_id) ? "checked" : ""}> ${esc(r.category_name)} <small>${fmt(r.businesses)}</small></label>`).join("") : '<span class="muted">No related categories.</span>'}</div></div>
@@ -273,12 +280,12 @@
   function campaignsList() {
     const box = $("#clist"); if (!box) return;
     const cs = APPSTATE.campaigns;
-    if (!cs.length) { box.innerHTML = `<div class="muted">No campaigns yet.</div>`; return; }
+    if (!cs.length) { box.innerHTML = `<div class="muted">No searches yet.</div>`; return; }
     box.innerHTML = `<table><thead><tr><th>Search</th><th>Status</th><th>Spent</th><th>Businesses</th><th></th></tr></thead><tbody>${cs.map(c => {
       const pct = c.status === "done" ? 100 : Math.round((c.stage_n || 0) / 8 * 100);
       const prog = ["running", "queued"].includes(c.status) ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="muted">${esc(c.status === "queued" ? (c.queued_position ? `Waiting (#${c.queued_position} in line)` : "Waiting") : `${c.stage_n || 0}/8 ${c.stage || ""}`)}</div>` : "";
       const acts = [];
-      if (c.status === "done") acts.push(`<a class="btn primary" href="#/c/${esc(c.id)}/">Open results</a>`, `<button class="btn" data-rerun="${esc(c.id)}" data-tip="Runs the analysis again on the data this campaign already paid for, with the latest improvements. Free: no paid calls. Replaces the current results.">Re-run free</button>`);
+      if (c.status === "done") acts.push(`<a class="btn primary" href="#/c/${esc(c.id)}/">Open results</a>`, `<button class="btn" data-rerun="${esc(c.id)}" data-tip="Runs the analysis again on the data this search already paid for, with the latest improvements. Free: no paid calls. Replaces the current results.">Re-run free</button>`);
       if (["running", "queued"].includes(c.status)) acts.push(`<button class="btn" data-stop="${esc(c.id)}">Stop</button>`);
       if (["paused", "stopped_at_budget"].includes(c.status)) acts.push(`<button class="btn primary" data-resume="${esc(c.id)}">Continue</button>`, `<button class="btn" data-stop="${esc(c.id)}">Stop</button>`);
       else if (["stopped", "failed", "interrupted"].includes(c.status) && !c.imported) acts.push(`<button class="btn" data-resume="${esc(c.id)}">Continue</button>`);
