@@ -1,6 +1,6 @@
 # Prospect Hunter: design
 
-Status: built as a standalone tool; to be merged into AgencyBrain as a tool + skill.
+Status: original design (2026-10-02), partly superseded. Current behavior and rules: `docs/PROJECT_NOTES.md`.
 Origin: generalizes the national deck-builder prospect pipeline (`~/builds/deck-prospects`, Sept 2026)
 to any trade and any location.
 
