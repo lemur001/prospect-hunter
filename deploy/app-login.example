@@ -1,0 +1,2 @@
+# Copy to ~/.config/prospect-hunter/app-login (chmod 600). Never commit the real file.
+password: CHANGE-ME

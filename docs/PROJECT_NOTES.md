@@ -1,6 +1,6 @@
 # Prospect Hunter: project notes
 
-**Status (2026-10-09): working version.** This is the baseline. Change it only to add features or fix issues.
+**Status (2026-10-09): working version.** GitHub: private repo `lemur001/prospect-hunter` (no keys, no runs/ or cache/). This is the baseline. Change it only to add features or fix issues.
 Last code commit at this baseline: `f2d7f2d` (parallel state records lookups).
 
 ## What it is
@@ -29,6 +29,22 @@ filter the results. **The search collects data broadly, and the results view is 
 - **Command-line tool and skill:**
   - `python3 -m prospect_hunter run '<json>'` (the schema is in `tool.json`).
   - The skill is in `.claude/skills/prospect-hunter/`.
+
+## Setup on a new machine
+
+1. **Get the code and check it.** Clone the repo. Needs Python 3.11+ and `uv`. Run the tests with
+   `python3 -m unittest discover tests`.
+2. **Provider keys.** Copy `deploy/env.example` to a private `.env` outside the repo and fill in the keys. Point
+   `PROSPECT_HUNTER_ENV_FILE` at it.
+3. **App login.** Copy `deploy/app-login.example` to `~/.config/prospect-hunter/app-login` with a real password,
+   then `chmod 600` it.
+4. **Bind address.** Set `server.bind` in `config.json` to the machine's LAN address. `0.0.0.0` is refused.
+5. **Install the service.**
+   - Copy `deploy/prospect-hunter.service` to `~/.config/systemd/user/`.
+   - Check that `WorkingDirectory` and `PROSPECT_HUNTER_ENV_FILE` point to the right places.
+   - Run `systemctl --user daemon-reload && systemctl --user enable --now prospect-hunter`.
+6. **Runtime data.** `runs/` and `cache/` are created as the app runs. They hold paid results and business data,
+   so they are git-ignored. Copy them from the old machine to keep past searches without paying again.
 
 ## Ryan's rules (do not break)
 
