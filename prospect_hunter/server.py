@@ -22,7 +22,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
-from . import app_export, estimate, location, niche, run as run_mod
+from . import app_export, checks, estimate, location, niche, records, run as run_mod, secrets
 from .util import ROOT, config, dump, load, slug
 
 WEB = os.path.join(ROOT, "web")
@@ -133,6 +133,9 @@ def worker():
             c["status"] = res.get("status", "done")
             if c["status"] == "done":
                 c.update(stage="Done", stage_n=STAGES)
+                if c.get("checks") and not params.get("offline") and not c.get("checks_job"):
+                    job = run_checks_for_search(c)
+                    c["checks_job"] = job.get("id") or job.get("error")
             elif c["status"] == "stopped_at_budget":
                 e = c.get("estimate") or {}
                 c["status"] = "paused"
@@ -224,6 +227,11 @@ def params_from(body):
     # lead-gen listings
     crit.update(min_rating=None, max_days_since_last_review=None, registry_check="check")
     params = {"location": loc, "criteria": crit}
+    kinds = [k for k in checks.KINDS if k in (body.get("checks") or [])]
+    if "email" in kinds and not checks.mv.ready():
+        raise ValueError("add your MillionVerifier key in Settings to run the email check")
+    if kinds:
+        params["checks"] = kinds
     if body.get("max_pages"):
         params["max_pages"] = int(body["max_pages"])
     return params
@@ -234,8 +242,26 @@ def do_estimate(body):
     params = params_from(body)
     crit = run_mod.resolve_criteria(params)
     loc = location.resolve(params["location"])
-    return {**estimate.estimate(prof, loc, crit), "location_label": loc["label"], "criteria": crit,
+    est = estimate.estimate(prof, loc, crit)
+    return {**est, "location_label": loc["label"], "criteria": crit, "checks": check_estimate(est, params.get("checks")),
             "trade": prof["label"], "keywords": prof.get("keywords") or [prof.get("trade_noun")]}
+
+
+# share of businesses with a website / an email, from the national deck search (8,424 and 5,816 of 9,100)
+SITE_SHARE, EMAIL_SHARE = 0.93, 0.64
+
+
+def check_estimate(est, kinds):
+    """Paid checks ticked on the search form, estimated on the search's expected business count. They run after the
+    search, on every business that isn't lead gen, as their own job with its own cost cap."""
+    if not kinds:
+        return None
+    n = est["rows"]
+    r = checks.dfs.rates()
+    lines = {"posts": (n, r["posts"]), "ads": (n * SITE_SHARE, r["ads"]), "email": (n * EMAIL_SHARE, checks.mv.rate())}
+    out = [{"kind": k, "label": checks.LABELS[k], "n": round(lines[k][0]), "usd": round(lines[k][0] * lines[k][1], 2)}
+           for k in kinds]
+    return {"lines": out, "usd": round(sum(x["usd"] for x in out), 2)}
 
 
 def create_campaign(body):
@@ -256,7 +282,8 @@ def create_campaign(body):
     c = {"id": cid, "title": f"{prof['label']} · {loc['label']}", "trade": prof["label"], "trade_noun": prof.get("trade_noun"),
          "location_label": loc["label"], "criteria": crit, "budget_usd": budget,
          "estimate": {k: est[k] for k in ("usd", "low", "high", "rows", "pause_at")},
-         "params": {**params, "niche": prof["slug"], "budget_usd": budget}, "status": "queued", "stage": "Waiting to start",
+         "params": {**params, "niche": prof["slug"], "budget_usd": budget}, "checks": params.get("checks") or [],
+         "status": "queued", "stage": "Waiting to start",
          "stage_n": 0, "created": datetime.now().isoformat(timespec="seconds")}
     save_campaign(c)
     JOBS.put(cid)
@@ -332,6 +359,96 @@ def campaign_data(cid):
             json.dump({"meta": meta, "cols": cols, "rows": [[r[c] for c in cols] for r in rows]}, f,
                       separators=(",", ":"), ensure_ascii=False)
     return out
+
+
+# ---------- prospect lists ----------
+RUN_ROWS = {}  # app.json path -> (mtime, {place_id: row})
+
+
+def run_rows(cid):
+    """A finished search's results rows by place ID (from its viewer data), cached until the file changes."""
+    p = campaign_data(cid) if get_campaign(cid) else None
+    if not p:
+        return {}
+    m = os.path.getmtime(p)
+    hit = RUN_ROWS.get(p)
+    if not hit or hit[0] != m:
+        d = load(p)
+        hit = RUN_ROWS[p] = (m, {r[d["cols"].index("id")]: dict(zip(d["cols"], r)) for r in d["rows"]})
+    return hit[1]
+
+
+ALL = {"key": None, "path": os.path.join(records.DIR, "all.json")}
+
+
+def all_data():
+    """Every business from every finished search, one row each (the newest search's row wins), in the viewer's format.
+    Each row says which search it came from (_run, search) and how many searches found it. Rebuilt when a search changes."""
+    cs = sorted([c for c in list_campaigns() if c["status"] == "done"], key=lambda c: c.get("created") or "")
+    srcs = [(c, campaign_data(c["id"])) for c in cs]
+    srcs = [(c, p) for c, p in srcs if p]
+    key = [(p, os.path.getmtime(p)) for _, p in srcs]
+    if ALL["key"] == key and os.path.exists(ALL["path"]):
+        return ALL["path"]
+    rows, found, cols = {}, {}, []
+    for c, p in srcs:
+        d = load(p)
+        cols += [x for x in d["cols"] if x not in cols]
+        for a in d["rows"]:
+            r = dict(zip(d["cols"], a))
+            if not r.get("id"):
+                continue
+            found[r["id"]] = found.get(r["id"], 0) + 1
+            rows[r["id"]] = {**r, "_run": c["id"], "search": c["title"]}
+    cols += ["_run", "search", "searches"]
+    meta = {"all": True, "trade": "All businesses", "location": f"{len(srcs)} searches", "pulled": len(rows),
+            "downloads": []}
+    os.makedirs(records.DIR, exist_ok=True)
+    with open(ALL["path"] + ".tmp", "w") as f:
+        json.dump({"meta": meta, "cols": cols, "rows": [[{**r, "searches": found[pid]}.get(x) for x in cols]
+                                                        for pid, r in rows.items()]},
+                  f, separators=(",", ":"), ensure_ascii=False)
+    os.replace(ALL["path"] + ".tmp", ALL["path"])
+    ALL["key"] = key
+    return ALL["path"]
+
+
+def check_items(items):
+    """[{run, id}] from the browser -> [{id, website, email}] from the server's own copy of each search's rows."""
+    by_run = {}
+    for it in items or []:
+        if ID_RE.match(it.get("run") or "") and it.get("id"):
+            by_run.setdefault(it["run"], []).append(it["id"])
+    out, seen = [], set()
+    for run, ids in by_run.items():
+        rows = run_rows(run)
+        for i in ids:
+            if i in rows and i not in seen:
+                seen.add(i)
+                out.append({"id": i, "website": rows[i].get("website") or "", "email": rows[i].get("email") or ""})
+    if not out:
+        raise ValueError("no businesses to check")
+    return out
+
+
+def run_checks_for_search(c):
+    """A search with paid checks ticked on the form: once it's done, check every business it found that isn't lead gen."""
+    rows = [r for r in run_rows(c["id"]).values() if r.get("lg") != "Lead gen"]
+    items = [{"id": r["id"], "website": r.get("website") or "", "email": r.get("email") or ""} for r in rows]
+    try:
+        return checks.start(items, c["checks"], c["title"])
+    except ValueError as ex:
+        return {"error": str(ex)}
+
+
+SETTING_KEYS = [("DATAFORSEO_LOGIN", "DataForSEO login", "Google listings, reviews, profile posts and ads."),
+                ("DATAFORSEO_PASSWORD", "DataForSEO password", ""),
+                ("APIFY_TOKEN", "Apify token", "State business-records lookups."),
+                (checks.mv.KEY, "MillionVerifier API key", "Email check. Buy credits at millionverifier.com, then paste the API key from its API page.")]
+
+
+def settings():
+    return [{"name": n, "label": l, "help": h, **secrets.status(n)} for n, l, h in SETTING_KEYS]
 
 
 # ---------- HTTP ----------
@@ -410,6 +527,18 @@ class App(BaseHTTPRequestHandler):
             if path == "/api/presets":
                 return self.send(200, {k: v for k, v in load(os.path.join(ROOT, "presets", "criteria.json"), {}).items()
                                        if not k.startswith("_")})
+            if path == "/api/records":
+                return self.send(200, records.tracking())
+            if path == "/api/all/data":
+                return self.send_file(all_data(), "application/json; charset=utf-8")
+            if path == "/api/checks":
+                return self.send(200, checks.jobs())
+            m = re.match(r"^/api/checks/([0-9a-f-]+)/ids$", path)
+            if m:
+                job = checks.get(m.group(1))
+                return self.send(200, [i["id"] for i in job["items"]]) if job else self.send(404, {"error": "no such check"})
+            if path == "/api/settings":
+                return self.send(200, settings())
             m = re.match(r"^/api/campaigns/([a-z0-9-]+)(?:/(data|log|files/([a-z.]+)))?$", path)
             if m:
                 cid, what, fname = m.groups()
@@ -453,6 +582,24 @@ class App(BaseHTTPRequestHandler):
                 return self.send(200, do_estimate(b))
             if path == "/api/campaigns":
                 return self.send(200, create_campaign(b))
+            m = re.match(r"^/api/records/(.+)$", path)
+            if m:
+                return self.send(200, records.update(unquote(m.group(1)), b))
+            if path == "/api/checks/plan":
+                return self.send(200, checks.plan(check_items(b.get("items")), b.get("kinds") or checks.KINDS))
+            if path == "/api/checks":
+                if not b.get("confirmed"):
+                    raise ValueError("confirm the cost first")
+                return self.send(200, checks.start(check_items(b.get("items")), b.get("kinds") or [],
+                                                   str(b.get("label") or "")[:200]))
+            m = re.match(r"^/api/checks/([0-9a-f-]+)/(stop|resume)$", path)
+            if m:
+                return self.send(200, {"stop": checks.stop, "resume": checks.resume}[m.group(2)](m.group(1)))
+            if path == "/api/settings":
+                if b.get("name") not in {n for n, _, _ in SETTING_KEYS}:
+                    raise ValueError("unknown setting")
+                secrets.set_key(b["name"], (b.get("value") or "").strip())
+                return self.send(200, settings())
             m = re.match(r"^/api/campaigns/([a-z0-9-]+)/(stop|resume|rerun)$", path)
             if m:
                 return self.send(200, {"stop": stop, "resume": resume, "rerun": rerun}[m.group(2)](m.group(1)))
@@ -473,7 +620,9 @@ def main():
     if not App.password:
         raise SystemExit("empty password")
     recover()
+    checks.recover()
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=checks.worker, daemon=True).start()
     ThreadingHTTPServer.request_queue_size = 64
     ThreadingHTTPServer.daemon_threads = True
     srv = ThreadingHTTPServer((bind, port), App)

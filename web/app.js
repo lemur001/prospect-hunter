@@ -1,4 +1,5 @@
-// Prospect Hunter: home = a new search plus the campaign list; #/c/<id> = that campaign's results.
+// Prospect Hunter: home = a new search plus the campaign list; #/c/<id> = that campaign's results;
+// #/all = every search merged into one list of businesses (same viewer); #/settings = API keys.
 (function () {
   "use strict";
   const $ = (s, el = document) => el.querySelector(s);
@@ -67,13 +68,15 @@
     const done = APPSTATE.campaigns.filter(c => c.status === "done");
     $("#hdr").innerHTML = `<div class="hdr"><a class="brand" href="#/" style="text-decoration:none;color:inherit">Prospect Hunter</a><span class="grow"></span>
       ${done.length ? `<select id="pick" aria-label="Open a search"><option value="">Open a search…</option>${done.map(c => `<option value="${esc(c.id)}" ${c.id === current ? "selected" : ""}>${esc(c.title)}${c.pulled ? ` (${fmt(c.pulled)})` : ""}</option>`).join("")}</select>` : ""}
-      <a class="btn ${current ? "" : "primary"}" href="#/">New search</a></div>`;
+      <a class="btn ${current === "all" ? "primary" : ""}" href="#/all/">All businesses</a>
+      <a class="btn ${current ? "" : "primary"}" href="#/">New search</a>
+      <a class="btn icon ${current === "settings" ? "primary" : ""}" href="#/settings" title="Settings" aria-label="Settings">⚙</a></div>`;
     const p = $("#pick"); if (p) p.onchange = e => { if (e.target.value) location.hash = `#/c/${e.target.value}/`; };
   }
 
   // ---------- home ----------
   const form = { mode: "", trade: null, catId: "", catName: "", roots: "", related: [], relChecked: new Set(),
-    locType: "radius", place: "", miles: 25, state: "IL", testPage: false,
+    locType: "radius", place: "", miles: 25, state: "IL", testPage: false, checks: new Set(),
     criteria: { min_reviews: 10 } };
 
   function tradeBody() {
@@ -85,7 +88,7 @@
     // review dates and state records checks are always bought; they're filtered in the results
     const crit = { min_reviews: Number(form.criteria.min_reviews || 0) };
     const loc = form.locType === "radius" ? { type: "radius", place: form.place, miles: Number(form.miles) } : form.locType === "state" ? { type: "state", state: form.state } : { type: "national" };
-    return { trade: tradeBody(), location: loc, criteria: crit, max_pages: form.testPage ? 1 : undefined };
+    return { trade: tradeBody(), location: loc, criteria: crit, max_pages: form.testPage ? 1 : undefined, checks: [...form.checks] };
   }
 
   function home() {
@@ -104,6 +107,8 @@
           <div class="field"><label for="minrev">At least this many Google reviews ${tip("Businesses with fewer Google reviews than this are not collected at all. A lower number finds more businesses and costs more.")}</label><input type="number" id="minrev" min="0" step="1"></div>
           <div class="field"><span class="flabel">Try a small sample first ${tip("Collects only the first 1,000 businesses from each Google search the tool makes. Good for trying a new type of business cheaply before running the full search.")}</span>
             <label class="row" style="font-weight:400"><input type="checkbox" id="testPage" ${form.testPage ? "checked" : ""}> First 1,000 businesses per search only</label></div>
+          <div class="field" style="grid-column:1/-1"><span class="flabel">Also run paid checks on every business found ${tip("Optional and off by default. Cheaper: run the search, filter the results down, then use Run paid checks on just those. When ticked here, they run after the search on every business that isn't lead gen, and anything already checked is skipped.")}</span>
+            <div class="row" id="checks">${[["posts", "Last Google profile post"], ["ads", "Google ads"], ["email", "Email check"]].map(([k, l]) => `<label class="row" style="font-weight:400;margin-right:12px"><input type="checkbox" value="${k}" ${form.checks.has(k) ? "checked" : ""}> ${l}</label>`).join("")}</div></div>
         </div>
         <div id="estBox" style="margin-top:16px"></div>
         <div class="actions"><button class="btn primary" id="launch">Start search</button><span id="formErr" class="err"></span></div>
@@ -157,6 +162,7 @@
     $("#minrev").addEventListener("change", crit);
     $("#minrev").addEventListener("input", crit);
     $("#testPage").onchange = e => { form.testPage = e.target.checked; estimateSoon(); };
+    $("#checks").addEventListener("change", e => { e.target.checked ? form.checks.add(e.target.value) : form.checks.delete(e.target.value); estimateSoon(); });
     $("#launch").onclick = launch;
   }
 
@@ -222,7 +228,8 @@
     const d = lastEst; if (!d) return;
     $("#estBox").innerHTML = `<div class="est"><div class="row" style="justify-content:space-between"><div><div class="muted">Estimated cost · ${esc(d.trade)} · ${esc(d.location_label)}</div>
       <div class="total">${usd(d.low)} – ${usd(d.high)} <span class="muted" style="font-size:13px;font-weight:400">most likely about ${usd(d.usd)} · about ${fmt(d.rows)} businesses</span></div></div></div>
-      <div class="elines">${d.lines.map(l => `<div class="eline"><div class="row" style="justify-content:space-between"><b>${esc(l.stage)}</b><span class="num">${l.usd ? `${usd(l.low)} – ${usd(l.high)}` : "free"}</span></div>${l.usd ? `<div class="muted">${esc(l.detail)}</div>` : ""}</div>`).join("")}</div>
+      <div class="elines">${d.lines.map(l => `<div class="eline"><div class="row" style="justify-content:space-between"><b>${esc(l.stage)}</b><span class="num">${l.usd ? `${usd(l.low)} – ${usd(l.high)}` : "free"}</span></div>${l.usd ? `<div class="muted">${esc(l.detail)}</div>` : ""}</div>`).join("")}
+        ${d.checks ? `<div class="eline"><div class="row" style="justify-content:space-between"><b>Paid checks, after the search</b><span class="num">about ${usd(d.checks.usd)}</span></div><div class="muted">${d.checks.lines.map(l => `${esc(l.label)}: ~${fmt(l.n)} for ${usd(l.usd)}`).join(" · ")}. Exact cost depends on how many are found; they stop at 50% over it until you OK more.</div></div>` : ""}</div>
       <div class="muted" style="margin-top:6px">${esc(d.note)}</div></div>`;
   }
 
@@ -237,6 +244,7 @@
     m.innerHTML = `<div class="box"><h3>Start this search?</h3>
       <p><b>${esc(lastEst.trade)} · ${esc(lastEst.location_label)}</b></p>
       <p>Estimated cost ${usd(lastEst.low)} – ${usd(lastEst.high)} (most likely about ${usd(lastEst.usd)}).</p>
+      ${lastEst.checks ? `<p>Then paid checks on every business found that isn't lead gen: about ${usd(lastEst.checks.usd)} more (${esc(lastEst.checks.lines.map(l => l.label).join(", "))}).</p>` : ""}
       <p>If spending reaches ${usd(lastEst.pause_at)} (50% over the high end), the search pauses and nothing more is spent until you click Continue.</p>
       <div class="actions"><button class="btn primary" id="go">Start search</button><button class="btn" id="cancel">Cancel</button></div></div>`;
     document.body.appendChild(m);
@@ -286,18 +294,42 @@
     }).catch(() => { clearTimeout(pollTimer); pollTimer = setTimeout(refresh, 5000); });
   }
 
+  // ---------- settings: API keys (stored on the server, never shown back) ----------
+  function settingsPage() {
+    header("settings");
+    $("#root").className = "";
+    $("#root").innerHTML = `<div class="page"><div class="card"><h2>Settings</h2>
+      <p class="muted" style="margin:-6px 0 14px;font-size:13px">API keys for the paid services. They're saved on this server and never shown again, only their last 4 characters. A key entered here replaces one in the server's env file.</p>
+      <div id="keys">Loading…</div></div></div>`;
+    const paint = ks => {
+      $("#keys").innerHTML = ks.map(k => `<div class="keyrow"><div><b>${esc(k.label)}</b>${k.help ? `<div class="muted">${esc(k.help)}</div>` : ""}
+          <div class="muted">${k.set ? `Set${k.hint ? ` (ends in ${esc(k.hint)})` : ""}${k.source === "server" ? ", from the server's env file" : ""}` : `<span class="err">Not set</span>`}</div></div>
+        <div class="row"><input type="password" autocomplete="off" data-k="${esc(k.name)}" placeholder="${k.set ? "Replace" : "Paste"} ${esc(k.label.toLowerCase())}">
+          <button class="btn primary" data-save="${esc(k.name)}">Save</button>${k.source === "app" ? `<button class="btn" data-clear="${esc(k.name)}">Remove</button>` : ""}</div></div>`).join("");
+      const post = (name, value) => api("/api/settings", { name, value }).then(paint).catch(e => alert(e.message));
+      $("#keys").querySelectorAll("[data-save]").forEach(b => b.onclick = () => { const v = $(`input[data-k="${b.dataset.save}"]`).value.trim(); if (v) post(b.dataset.save, v); });
+      $("#keys").querySelectorAll("[data-clear]").forEach(b => b.onclick = () => { if (confirm("Remove this key from the app?")) post(b.dataset.clear, ""); });
+    };
+    api("/api/settings").then(paint).catch(e => { $("#keys").innerHTML = `<div class="err">${esc(e.message)}</div>`; });
+  }
+
   // ---------- routing ----------
   function route() {
     const m = location.hash.match(/^#\/c\/([a-z0-9-]+)\/?(.*)$/);
-    return m ? { view: "campaign", id: m[1], enc: m[2] } : { view: "home" };
+    if (m) return { view: "campaign", id: m[1], enc: m[2] };
+    const a = location.hash.match(/^#\/all\/?(.*)$/);
+    if (a) return { view: "all", enc: a[1] };
+    return { view: /^#\/settings\/?$/.test(location.hash) ? "settings" : "home" };
   }
   let lastRoute = "";
   function go() {
     const r = route();
-    const key = r.view === "campaign" ? "c:" + r.id : "home";
+    const key = r.view === "campaign" ? "c:" + r.id : r.view;
     if (key === lastRoute) return;  // the viewer rewrites its own state into the hash
     lastRoute = key;
     if (r.view === "campaign") { header(r.id); PHViewer.open(r.id, r.enc); }
+    else if (r.view === "all") { header("all"); PHViewer.openAll(r.enc); }
+    else if (r.view === "settings") settingsPage();
     else home();
   }
   window.addEventListener("hashchange", go);

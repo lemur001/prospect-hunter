@@ -34,8 +34,8 @@ filter the results. **The search collects data broadly, and the results view is 
 
 1. **Get the code and check it.** Clone the repo. Needs Python 3.11+ and `uv`. Run the tests with
    `python3 -m unittest discover tests`.
-2. **Provider keys.** Copy `deploy/env.example` to a private `.env` outside the repo and fill in the keys. Point
-   `PROSPECT_HUNTER_ENV_FILE` at it.
+2. **Provider keys.** Enter them on the app's Settings page, or copy `deploy/env.example` to a private `.env` outside the
+   repo and point `PROSPECT_HUNTER_ENV_FILE` at it. Settings-page keys live in `~/.config/prospect-hunter/keys.json`.
 3. **App login.** Copy `deploy/app-login.example` to `~/.config/prospect-hunter/app-login` with a real password,
    then `chmod 600` it.
 4. **Bind address.** Set `server.bind` in `config.json` to the machine's LAN address. `0.0.0.0` is refused.
@@ -43,7 +43,7 @@ filter the results. **The search collects data broadly, and the results view is 
    - Copy `deploy/prospect-hunter.service` to `~/.config/systemd/user/`.
    - Check that `WorkingDirectory` and `PROSPECT_HUNTER_ENV_FILE` point to the right places.
    - Run `systemctl --user daemon-reload && systemctl --user enable --now prospect-hunter`.
-6. **Runtime data.** `runs/` and `cache/` are created as the app runs. They hold paid results and business data,
+6. **Runtime data.** `runs/`, `cache/` and `records/` (outreach tracking, paid checks) are created as the app runs. They hold paid results and business data,
    so they are git-ignored. Copy them from the old machine to keep past searches without paying again.
 
 ## Ryan's rules (do not break)
@@ -141,7 +141,7 @@ filter the results. **The search collects data broadly, and the results view is 
 
 The reasons are shown next to the score.
 
-## Results viewer (web/viewer.js, shared with deckprospects)
+## Results viewer (web/viewer.js; deckprospects has its own older copy)
 
 - **Quick filters:** the 4 chips, with tooltips. The weak threshold is adjustable.
 - **Facets:**
@@ -152,9 +152,9 @@ The reasons are shown next to the score.
   - Category fit, website level, service area, and others
 - **Columns:** Business, Agency, Weak presence, Rating (+ reviews), Last review, Website, Contact.
 - A funnel shows what's hidden and what's showing. A Clear filters button resets the view.
-- Saved lists are kept in browser localStorage.
+- Saved filters (named filter sets) are kept in browser localStorage.
 - Phone layout: stacked cards, a "⋯" menu, and a shared tooltip (hover, focus, tap or long-press).
-- **Drawer:** weak reasons, trade fit, lead-gen check, state records.
+- **Drawer:** outreach (status, method, last contacted, notes), paid checks, weak reasons, trade fit, lead-gen check, state records.
 - **Downloads:** `businesses.xlsx`, with these sheets:
   - All businesses
   - Not lead gen
@@ -165,11 +165,46 @@ The reasons are shown next to the score.
 
   There is also `all.csv`.
 
+## All businesses, outreach tracking and paid checks (added 2026-10-20)
+
+Searches are views. **All businesses** (`#/all`) merges every finished search, one row per Google place ID (the newest
+search's row wins; "Found by search" filter). Each new search adds to it. What we know and do about a business lives on its
+**business record** (`prospect_hunter/records.py`, `records/businesses.json`, git-ignored), so every view shows it.
+
+- **Outreach** (drawer): Not contacted · Contacted · Replied · Meeting · Won · Not interested · Do not contact; method
+  Email · Phone · Contact form · In person · LinkedIn · Other; last-contacted date (today by default); dated notes and
+  status history (changes within 10 minutes merge). Status column + "Contact status" filter everywhere.
+- **Paid checks** (`prospect_hunter/checks.py`): "Run paid checks" on whatever is showing. The modal shows the exact cost
+  per check for the businesses not yet checked (already-checked ones are skipped); nothing runs until you click Run.
+  - Last Google profile post: DataForSEO my_business_updates, `place_id:` keyword, depth 10, ~$0.00225/business.
+  - Google ads: DataForSEO serp/google/ads_search by website domain (one lookup per domain), ~$0.0006. Google's ads
+    library: Search, display, YouTube, Maps; not Local Services Ads.
+  - Email check: MillionVerifier single API, best email only, ~$0.004 (`rates_usd.email_check`; depends on the pack).
+    Needs the key on the Settings page.
+  - Jobs: `records/checks/<id>/job.json` + `spend.json`; the 3 kinds run in parallel; pause at 1.5× the plan (min $0.10),
+    Continue adds 0.5×; task ids saved, so a restart collects instead of re-buying. Progress strip under the toolbar.
+  - Results show as filters (Last Google profile post, Google ads, Email check), in the drawer and in Export this view.
+- **Check report** (under the toolbar, last 7 days, up to 3): progress bar per check, plain words when answers are waiting
+  in DataForSEO's queue, then what was found (counts per result); "Show these N" filters the table to the businesses
+  checked together; × hides it (remembered in the browser). Results stream into the table as they arrive.
+- **Columns menu:** pick any of ~30 columns (outreach, agency, paid checks, Google profile, website, contact), saved in
+  the browser; check columns turn on when a check starts. Status is a dropdown right in the table.
+- **Search form:** the same 3 checks as optional checkboxes (off by default); they run after the search on every business
+  that isn't lead gen, as their own job. The estimate adds a line for them.
+- **Settings** (`#/settings`): API keys, saved to `~/.config/prospect-hunter/keys.json` (600), shown only masked. A key set
+  there wins over the env file.
+- Prospect lists were built and dropped the same day (Ryan: a saved filter does the same). `records/lists.json` from
+  that test may still exist; nothing reads it.
+
 ## Files
 
 ```
 prospect_hunter/
+  records.py       business records: outreach status/notes + paid-check results (records/)
+  checks.py        paid checks jobs (profile posts, Google ads, email check); providers/checks_dataforseo.py, email_millionverifier.py
   server.py        web app + API + search queue (GET /api/state|categories|trades|campaigns/<id>[/data|/log|/files/..];
+                   GET /api/records, /api/all/data, /api/checks, /api/settings;
+                   POST /api/records/<place_id>, /api/checks/plan, /api/checks, /api/checks/<id>/(stop|resume), /api/settings;
                    POST /api/trade/suggest|trade/related|estimate|campaigns|campaigns/<id>/(stop|resume|rerun))
   run.py           pipeline;  clean.py, merge.py, confirm.py, agencies.py, scoring.py, workbook.py
   niche.py         KEYWORDS, RELATED, DROP_TAIL, ACTIVITY, NOT_A_CLIENT, stemming/term_regex (internal)
@@ -181,7 +216,8 @@ web/               index.html, app.js, viewer.js (local SPA)
 niches/            trade profiles (deck-builder, fence-contractor, swimming-pool-contractor)
 config.json        providers, secret names, rates, crawl, registry coverage + canaries, server bind/port/login
 runs/<id>/         every search's cache and outputs (re-runs reuse caches; only missing data is fetched)
-tests/             test_niche.py, test_drop.py (19 tests): python3 -m unittest discover tests
+records/           outreach tracking, paid-check results and jobs, all.json cache (business data; git-ignored, copy it when moving machines)
+tests/             test_niche.py, test_drop.py, test_records.py (24 tests): python3 -m unittest discover tests
 qa/agency_audit.txt  one-word agencies excluded as low confidence (e.g. WebJIVE, WebKitty), to review
 ```
 
