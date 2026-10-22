@@ -75,7 +75,8 @@
   }
 
   // ---------- home ----------
-  const form = { mode: "", trade: null, catId: "", catName: "", roots: "", related: [], relChecked: new Set(),
+  // relAdded: categories the person added by hand; they stay listed when the suggestions refresh
+  const form = { mode: "", trade: null, catId: "", catName: "", roots: "", related: [], relChecked: new Set(), relAdded: [],
     locType: "radius", place: "", miles: 25, state: "IL", testPage: false, checks: new Set(),
     criteria: { min_reviews: 10 } };
 
@@ -139,7 +140,7 @@
       ac.classList.remove("open");
       if (!x) return;
       if (x.kind === "saved") { Object.assign(form, { mode: "saved", trade: x.t, catId: x.t.category_id, catName: "" }); input.value = x.t.label; renderTradeBox(); estimateSoon(); return; }
-      Object.assign(form, { mode: "category", trade: null, catId: x.c.id, catName: x.c.name });
+      Object.assign(form, { mode: "category", trade: null, catId: x.c.id, catName: x.c.name, relAdded: [] });
       input.value = x.c.name;
       api("/api/trade/suggest", { category_id: x.c.id }).then(d => {
         form.roots = d.roots.join(", "); form.related = d.related; form.relChecked = new Set(d.related.filter(r => r.suggested).map(r => r.category_id));
@@ -173,7 +174,9 @@
       const t = form.trade;
       box.innerHTML = `<div class="muted">Searched before with the words ${esc(t.keywords.join(", "))}, also looking in ${t.related.length} related categories. <a href="#" id="customize">Change the words or categories</a></div>`;
       $("#customize").onclick = e => { e.preventDefault(); api("/api/trade/suggest", { category_id: t.category_id }).then(d => {
-        Object.assign(form, { mode: "category", catId: t.category_id, catName: d.name, roots: d.roots.join(", "), related: d.related, relChecked: new Set(t.related) });
+        // the saved trade's categories that aren't suggested today still have to show, or they'd be ticked but hidden
+        const added = t.related.filter(id => !d.related.some(r => r.category_id === id)).map(catRow).filter(Boolean);
+        Object.assign(form, { mode: "category", catId: t.category_id, catName: d.name, roots: d.roots.join(", "), related: d.related, relChecked: new Set(t.related), relAdded: added });
         $("#trade").value = d.name; renderTradeBox(); estimateSoon(); }); };
       return;
     }
@@ -184,19 +187,60 @@
         <input type="text" id="roots" value="${esc(form.roots)}">
         <span class="muted">Separate words with commas. Example for roofers: roofing, roofer. Keep them short and specific; a broad word like "remodeler" would pull in businesses that don't do this work.</span>
         ${saved.length ? `<span class="muted">There's a saved trade for this category: <a href="#" id="useSaved">use ${esc(saved[0].label)}</a></span>` : ""}</div>
-      <div class="field"><span class="flabel">Also look in these related categories ${tip("Many businesses that do this work are filed under a broader Google category, such as General contractor. Businesses in the ticked categories are included only if their Google name, description or services use one of your words. The number is how many businesses Google has in that category worldwide; most won't match your words.")}</span>
-        <div class="rel" id="rel">${form.related.length ? form.related.map(r => `<label><input type="checkbox" value="${esc(r.category_id)}" ${form.relChecked.has(r.category_id) ? "checked" : ""}> ${esc(r.category_name)} <small>${fmt(r.businesses)}</small></label>`).join("") : '<span class="muted">No related categories.</span>'}</div></div>
+      <div class="field"><span class="flabel">Also look in these related categories ${tip("Many businesses that do this work are filed under a broader Google category, such as General contractor. Businesses in the ticked categories are included only if their Google name, description or services use one of your words. The number is how many businesses Google has in that category worldwide; most won't match your words. To search a category that isn't listed, type it in the box under the list.")}</span>
+        <div class="rel" id="rel">${relHtml()}</div>
+        <div class="ac" id="relAc"><input type="text" id="relAdd" autocomplete="off" placeholder="Add another category…" aria-label="Add a related category"><div class="menu-list" id="relList"></div></div></div>
     </div>`;
     const us = $("#useSaved"); if (us) us.onclick = e => { e.preventDefault(); Object.assign(form, { mode: "saved", trade: saved[0] }); $("#trade").value = saved[0].label; renderTradeBox(); estimateSoon(); };
     let t; $("#roots").addEventListener("input", e => { form.roots = e.target.value; clearTimeout(t); t = setTimeout(() => {
       api("/api/trade/related", { category_id: form.catId, roots: form.roots }).then(d => {
         const keep = new Set([...form.relChecked].filter(id => !form.related.some(r => r.category_id === id) || d.related.some(r => r.category_id === id)));
         form.related = d.related; d.related.forEach(r => { if (r.suggested && !form.related.some(x => x.category_id === r.category_id && !x.suggested)) keep.add(r.category_id); });
-        form.relChecked = new Set([...keep].filter(id => d.related.some(r => r.category_id === id)));
-        $("#rel").innerHTML = form.related.map(r => `<label><input type="checkbox" value="${esc(r.category_id)}" ${form.relChecked.has(r.category_id) ? "checked" : ""}> ${esc(r.category_name)} <small>${fmt(r.businesses)}</small></label>`).join("") || '<span class="muted">No related categories.</span>';
+        form.relChecked = new Set([...keep].filter(id => relRows().some(r => r.category_id === id)));
+        $("#rel").innerHTML = relHtml();
         estimateSoon();
       }).catch(() => {}); }, 300); });
     $("#rel").addEventListener("change", e => { if (e.target.type !== "checkbox") return; e.target.checked ? form.relChecked.add(e.target.value) : form.relChecked.delete(e.target.value); estimateSoon(); });
+
+    const ac = $("#relAc"), input = $("#relAdd"), list = $("#relList");
+    let items = [], hi = 0;
+    const show = () => {
+      const q = input.value.trim().toLowerCase();
+      if (!q) { ac.classList.remove("open"); return; }
+      const listed = new Set(relRows().map(r => r.category_id).concat(form.catId));
+      const hits = (CATS || []).filter(c => c.name.toLowerCase().includes(q));
+      items = hits.filter(c => !listed.has(c.id)).slice(0, 14); hi = 0;
+      list.innerHTML = items.length ? items.map((c, i) => `<div data-i="${i}" class="${i === hi ? "hi" : ""}"><span>${esc(c.name)}</span><small>${fmt(c.n)} on Google</small></div>`).join("")
+        : `<div><small>${hits.length ? "Already in the list." : "No Google category matches."}</small></div>`;
+      ac.classList.add("open");
+    };
+    const add = c => {
+      ac.classList.remove("open");
+      if (!c) return;
+      form.relAdded.push(catRow(c.id)); form.relChecked.add(c.id);
+      input.value = ""; $("#rel").innerHTML = relHtml(); $("#rel").scrollTop = $("#rel").scrollHeight; estimateSoon();
+    };
+    input.addEventListener("input", show);
+    input.addEventListener("blur", () => ac.classList.remove("open"));
+    input.addEventListener("keydown", e => {
+      if (!ac.classList.contains("open")) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); hi = Math.max(0, Math.min(items.length - 1, hi + (e.key === "ArrowDown" ? 1 : -1))); list.querySelectorAll("div[data-i]").forEach((d, i) => d.classList.toggle("hi", i === hi)); }
+      if (e.key === "Enter") { e.preventDefault(); add(items[hi]); }
+      if (e.key === "Escape") ac.classList.remove("open");
+    });
+    list.addEventListener("mousedown", e => { const d = e.target.closest("div[data-i]"); if (d) { e.preventDefault(); add(items[+d.dataset.i]); } });
+  }
+
+  function catRow(id) {
+    const c = (CATS || []).find(x => x.id === id);
+    return c ? { category_id: c.id, category_name: c.name, businesses: c.n, added: true } : null;
+  }
+  function relRows() {
+    return form.related.concat(form.relAdded.filter(a => !form.related.some(r => r.category_id === a.category_id)));
+  }
+  function relHtml() {
+    const rows = relRows();
+    return rows.length ? rows.map(r => `<label><input type="checkbox" value="${esc(r.category_id)}" ${form.relChecked.has(r.category_id) ? "checked" : ""}> ${esc(r.category_name)} ${r.added ? '<span class="tag">added</span>' : ""} <small>${fmt(r.businesses)}</small></label>`).join("") : '<span class="muted">No related categories. Add one below.</span>';
   }
 
   function renderLoc() {

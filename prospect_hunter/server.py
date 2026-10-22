@@ -200,8 +200,11 @@ def trade_profile(t, save=False):
             raise ValueError(f"no saved trade {t['niche']!r}")
         return p
     cid = t.get("category_id") or ""
-    if cid not in {c["id"] for c in categories()}:
+    known = {c["id"] for c in categories()}
+    if cid not in known:
         raise ValueError("pick a Google category from the list")
+    if any(r not in known for r in t.get("related_ids") or []):
+        raise ValueError("a related category isn't a Google category; pick it from the list")
     roots = [r for r in re.split(r"[,\n]+", t.get("roots") if isinstance(t.get("roots"), str) else ",".join(t.get("roots") or [])) if r.strip()]
     p = niche.from_category(cid, roots, [r for r in t.get("related_ids") or []])
     existing = niche.get(p["slug"])
