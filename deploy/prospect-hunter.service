@@ -1,12 +1,12 @@
 [Unit]
-Description=Prospect Hunter web app (bind address in ~/prospect-hunter/config.json; never 0.0.0.0)
+Description=Prospect Hunter web app (bind address in config.json / config.local.json; never 0.0.0.0)
 After=network-online.target
 
 [Service]
 WorkingDirectory=%h/prospect-hunter
 ExecStart=/usr/bin/python3 -m prospect_hunter.server
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-Environment=PROSPECT_HUNTER_ENV_FILE=%h/lead-gen-hunter/.env
+Environment=PROSPECT_HUNTER_ENV_FILE=%h/.config/prospect-hunter/.env
 Environment=PYTHONUNBUFFERED=1
 Restart=on-failure
 RestartSec=5

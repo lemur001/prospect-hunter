@@ -2,7 +2,7 @@
 
 Two independent checks, ported from the deck project:
 1. Lead Gen Hunter's scorer on the listing data (offline signals only: name templates, keyword domains,
-   phone blocks and addresses tied to its known networks...). Needs ~/lead-gen-hunter (config path).
+   phone blocks and addresses tied to its known networks...). Optional: needs a Lead Gen Hunter checkout at config lead_gen_hunter_path; skipped when unset.
 2. Network clustering across this pull: two differently branded listings are linked when they share a
    tracking/verification ID, one's phone is printed on the other's website, they share a personal or own-domain
    email (strong); or have near-identical website text, near-sequential phones, the same street address, or

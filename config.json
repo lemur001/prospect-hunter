@@ -26,8 +26,8 @@
   "email_check": 0.004,
   "_checks_note": "posts: DataForSEO profile updates, $0.0015/task + $0.00075 per 10 posts (standard). ads: DataForSEO Google Ads Search, standard normal priority. email_check: MillionVerifier, depends on the credit pack bought (~$0.0037 at 10k, less in bigger packs)."
  },
- "lead_gen_hunter_path": "~/lead-gen-hunter",
- "shared_dir": "~/shared/prospect-hunter",
+ "lead_gen_hunter_path": "",
+ "shared_dir": "",
  "crawl": {
   "concurrency": 50,
   "timeout_s": 30,
@@ -246,9 +246,9 @@
   }
  },
  "server": {
-  "bind": "192.168.1.20",
+  "bind": "127.0.0.1",
   "port": 8787,
   "login_file": "~/.config/prospect-hunter/app-login",
-  "user": "ryan"
+  "user": "admin"
  }
 }

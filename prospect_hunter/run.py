@@ -1,4 +1,4 @@
-"""One entry point for the whole hunt: run(params) -> summary dict. This is what AgencyBrain wraps as a tool.
+"""One entry point for the whole hunt: run(params) -> summary dict. This is what the command line and the web app call.
 
 params (see tool.json): niche, location, criteria and/or preset, budget_usd, dry_run, run_name.
 Idempotent: a run directory is keyed by trade + location + min_reviews, every paid and network result is

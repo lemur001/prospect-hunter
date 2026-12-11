@@ -26,6 +26,12 @@ STEMS = {"lawy", "plumb", "fenc", "landscap", "insuranc", "concret", "hous", "gu
 
 
 class Keywords(unittest.TestCase):
+    def setUp(self):
+        try:  # Google's category list comes from DataForSEO (free) and is cached in cache/categories.json
+            niche.listings.categories(os.path.join(niche.ROOT, "cache", "categories.json"))
+        except RuntimeError:
+            self.skipTest("needs the DataForSEO key (Settings page) to fetch Google's category list once")
+
     def test_suggestions(self):
         for cid, want in EXPECTED.items():
             got = niche.suggest_roots(cid)

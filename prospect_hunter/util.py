@@ -46,8 +46,15 @@ def us_phone(p):
     return f"{base} ext. {ext.group(1)}" if ext and len(d) == 10 else base
 
 
+def _merge(base, over):
+    for k, v in over.items():
+        base[k] = _merge(base.get(k) or {}, v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return base
+
+
 def config():
-    return load(os.path.join(ROOT, "config.json"), {})
+    """config.json, with this machine's own settings from config.local.json (git-ignored) laid over it."""
+    return _merge(load(os.path.join(ROOT, "config.json"), {}), load(os.path.join(ROOT, "config.local.json"), {}))
 
 
 def jsonl_by(path, key="website"):

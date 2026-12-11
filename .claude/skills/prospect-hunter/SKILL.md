@@ -102,10 +102,7 @@ tier counts; lead-gen removed or check-by-hand; agencies found; spend. Point to 
 - The score adds growth gaps (no ads, no analytics, no/slow/insecure site, DIY builder, outdated, no social) and
   fit (review count, rating, reachable).
 
-Web app: `python3 -m prospect_hunter.app_export ~/builds/prospecthunter/public <run> [<run> ...]` exports runs for the
-password-protected Prospect Hunter app (filters as views, a funnel of what each filter removes, saved lists), then
-`~/SecondBrain/.claude/scripts/deploy-project prospecthunter --yes`. Every exported run must stay in the list
-(the export rewrites `data/runs.json`).
+Web app: `python3 -m prospect_hunter.server` (see README.md for setup).
 
 Lead-gen screen: a listing is removed when its own evidence reaches 4 points, and marked "check by hand" at 2–3.
 With `registry_check`, the business registry decides the check-by-hand listings: no entity registered under the

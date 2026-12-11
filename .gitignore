@@ -6,3 +6,8 @@ __pycache__/
 .env
 # business records: outreach tracking and paid-check results (business data, keep out of the repo)
 records/
+# this machine's own settings (bind address, login user, local paths)
+config.local.json
+# owner's private working notes
+docs/PROJECT_NOTES.md
+docs/DESIGN.md

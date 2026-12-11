@@ -618,7 +618,7 @@ def main():
     bind, port = cfg.get("bind", "127.0.0.1"), int(cfg.get("port", 8787))
     if bind in ("0.0.0.0", "::", ""):
         raise SystemExit("refusing to bind to every interface; set server.bind to 127.0.0.1 or a LAN address")
-    App.user = cfg.get("user", "ryan")
+    App.user = cfg.get("user", "admin")
     App.password = read_password(cfg.get("login_file", "~/.config/prospect-hunter/app-login"))
     if not App.password:
         raise SystemExit("empty password")

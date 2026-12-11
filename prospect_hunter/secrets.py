@@ -1,6 +1,6 @@
 """Secrets by name. First the keys entered on the app's Settings page (~/.config/prospect-hunter/keys.json, mode 600),
 then environment variables, then a .env file (path from PROSPECT_HUNTER_ENV_FILE).
-AgencyBrain replaces this module with its secrets provider. Values are never returned to the browser, only masked."""
+Values are never returned to the browser, only masked."""
 import json
 import os
 import threading
